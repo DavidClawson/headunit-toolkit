@@ -29,8 +29,8 @@ stage1.fw: stage1.bin
 	./mkfw.py $< -o $@
 
 # CarPlay receiver pieces: pairing (SRP-6a, Ed25519, X25519, ChaCha20-Poly1305 via Monocypher)
-CRYPTO = bn.c srp.c pair.c hashes.c bplist.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
-carplaytest.elf: carplaytest.c $(COMMON) $(CRYPTO) bn.h srp.h pair.h hashes.h bplist.h lib.h display.h gfx.h musb.h twi.h dram.ld
+CRYPTO = bn.c srp.c pair.c hashes.c bplist.c h264dec.c h264.c ve.c video.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
+carplaytest.elf: carplaytest.c $(COMMON) $(CRYPTO) bn.h srp.h pair.h hashes.h bplist.h h264dec.h h264.h ve.h video.h lib.h display.h gfx.h musb.h twi.h dram.ld
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CRYPTO) $<
 
 # the role-switch transition tested against the Mac (no iPhone)
@@ -44,5 +44,5 @@ h264test.elf: h264test.c h264.c ve.c h264.h ve.h vdec_vectors.h $(COMMON) lib.h 
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264.c ve.c $<
 h264seqtest.elf: h264seqtest.c h264dec.c h264.c ve.c h264dec.h h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264dec.c h264.c ve.c $<
-videotest.elf: videotest.c h264dec.c h264.c ve.c h264dec.h h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
-	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264dec.c h264.c ve.c $<
+videotest.elf: videotest.c video.c video.h h264dec.c h264.c ve.c h264dec.h h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
+	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) video.c h264dec.c h264.c ve.c $<

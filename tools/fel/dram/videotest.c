@@ -12,14 +12,7 @@
 #include "gfx.h"
 #include "h264dec.h"
 #include "vdec_vectors.h"
-
-#define MIXER   0x05100000u
-#define BLD     (MIXER + 0x1000)
-#define VI_CH   (MIXER + 0x2000)
-#define UI_CH   (MIXER + 0x3000)
-#define CSC0    (MIXER + 0xAA050)
-#define VSU0    (MIXER + 0x20000)
-#define SIZE(w, h) ((((uint32_t)(h) - 1) << 16) | ((uint32_t)(w) - 1))
+#include "video.h"
 
 #define W 1280                       /* decoded, landscape */
 #define H 720
@@ -27,75 +20,13 @@
 #define PH 1280
 #define DEC_MEM   0x42000000u
 #define DEC_SIZE  0x01000000u
-#define ROT0      0x43000000u        /* two rotated NV12 buffers: luma PW*PH, then CbCr */
-#define ROT1      0x43200000u
+#define ROT0 VID_ROT0
+#define ROT1 VID_ROT1
 #define SRC_NV12  0x43400000u        /* the still pattern, landscape */
 
 static char *cat(char *p, const char *t) { while (*t) *p++ = *t++; *p = 0; return p; }
 static char *dec(char *p, uint32_t v) { char t[12]; int n = 0; do t[n++] = (char)('0' + v % 10); while (v /= 10); while (n) *p++ = t[--n]; *p = 0; return p; }
 static char *dec1(char *p, uint32_t tenths) { p = dec(p, tenths / 10); *p++ = '.'; *p++ = (char)('0' + tenths % 10); *p = 0; return p; }
-
-/* BT.601 limited range -> RGB, 10-bit fixed point (1.164, 1.596, 0.392, 0.813, 2.018), with the
-   -16/-128 offsets folded into the constant column, as the DE2 CSC wants: R,G,B rows of {Y, U, V, const} */
-static void csc_setup(void)
-{
-	static const int32_t m[3][3] = { { 1192, 0, 1634 }, { 1192, -401, -833 }, { 1192, 2066, 0 } };
-	for (int r = 0; r < 3; r++) {
-		int32_t c = -(m[r][0] * 16 + m[r][1] * 128 + m[r][2] * 128);    /* in 1/1024 units of the output */
-		for (int k = 0; k < 3; k++) wr32(CSC0 + 0x10 + 4u * (uint32_t)(r * 4 + k), (uint32_t)m[r][k]);
-		wr32(CSC0 + 0x10 + 4u * (uint32_t)(r * 4 + 3), (uint32_t)c);          /* constant: same 10-bit scale */
-	}
-	wr32(CSC0, 1);
-}
-
-static void vi_show(uint32_t buf)
-{
-	wr32(VI_CH + 0x18, buf);                         /* plane 0: Y */
-	wr32(VI_CH + 0x1C, buf + PW * PH);               /* plane 1: CbCr */
-	wr32(MIXER + 0x8, 1);                            /* latch at the next frame */
-}
-
-static void video_layers_up(uint32_t first)
-{
-	wr32(VSU0, 0);                                   /* VI scaler off: 1:1 */
-	wr32(VI_CH + 0x00, (8u << 8) | 1u);              /* NV12, enabled */
-	wr32(VI_CH + 0x04, SIZE(PW, PH));
-	wr32(VI_CH + 0x08, 0);
-	wr32(VI_CH + 0x0C, PW);                          /* Y pitch */
-	wr32(VI_CH + 0x10, PW);                          /* CbCr pitch (pairs x 2 bytes) */
-	wr32(VI_CH + 0xE8, SIZE(PW, PH));                /* overlay size */
-	wr32(VI_CH + 0xF0, 0); wr32(VI_CH + 0xF4, 0); wr32(VI_CH + 0xF8, 0); wr32(VI_CH + 0xFC, 0);
-	wr32(MIXER + 0xAA090, 0xffu << 24);              /* FCC global alpha for the VI layer (DE2 on D1) */
-	csc_setup();
-	/* UI layer becomes ARGB8888 with per-pixel alpha (mode 2: pixel x global) */
-	wr32(UI_CH + 0x00, (0xffu << 24) | (0u << 8) | (2u << 1) | 1u);
-	/* blender: pipe 0 = channel 0 (VI, bottom), pipe 1 = channel 1 (UI, top) */
-	wr32(BLD + 0x08, SIZE(PW, PH)); wr32(BLD + 0x0C, 0);
-	wr32(BLD + 0x18, SIZE(PW, PH)); wr32(BLD + 0x1C, 0);
-	wr32(BLD + 0x80, (0u << 0) | (1u << 4));
-	wr32(BLD + 0x00, (1u << 9) | (1u << 8) | 1u);
-	vi_show(first);
-}
-
-/* landscape NV12 (W x H) -> portrait NV12 (PW x PH): screen (sx, sy) = buffer (719 - sy, sx) */
-static void nv12_rotate(const uint8_t *sy_, const uint8_t *suv, uint8_t *dy, uint8_t *duv)
-{
-	for (int by = 0; by < H; by += 16)                /* luma, 16x16 tiles */
-		for (int bx = 0; bx < W; bx += 16)
-			for (int y = by; y < by + 16; y++) {
-				const uint8_t *s = sy_ + y * W + bx;
-				uint8_t *d = dy + bx * PW + (PW - 1 - y);
-				for (int x = 0; x < 16; x++) d[x * PW] = s[x];
-			}
-	const uint16_t *cs = (const uint16_t *)suv; uint16_t *cd = (uint16_t *)duv;
-	for (int by = 0; by < H / 2; by += 8)             /* chroma pairs: 640 x 360 -> 360 x 640 */
-		for (int bx = 0; bx < W / 2; bx += 8)
-			for (int y = by; y < by + 8; y++) {
-				const uint16_t *s = cs + y * (W / 2) + bx;
-				uint16_t *d = cd + bx * (PW / 2) + (PW / 2 - 1 - y);
-				for (int x = 0; x < 8; x++) d[x * (PW / 2)] = s[x];
-			}
-}
 
 static void make_pattern(uint8_t *nv)
 {
@@ -146,6 +77,12 @@ int main(void)
 	logf("still: rotate %u us, flush %u us\n", rot_us, fl_us);
 	udelay(4000000);
 
+	/* why does display_vblank_wait() time out? look at the TCON status flag around a wait */
+	{
+		uint32_t a0 = rd32(0x05461000u + 0x04), t1 = ticks();
+		int r = display_vblank_wait();
+		logf("vblank wait: %d after %u us; TCON GINT0 before %08x after %08x\n", r, (ticks() - t1) / TICKS_PER_US, a0, rd32(0x05461000u + 0x04));
+	}
 	/* 2. playback */
 	ve_clock_on();
 	const vdec_seq *q = &vdec_seqs[0];
@@ -169,8 +106,8 @@ int main(void)
 				            (uint8_t *)(uintptr_t)dst, (uint8_t *)(uintptr_t)(dst + PW * PH));
 				dcache_flush();
 				uint32_t tr = ticks();
-				vi_show(dst);
-				display_vblank_wait();                   /* the shown buffer is in use from here */
+				video_show(dst);                            /* latched by the DE at its next frame; the other buffer is */
+				                                         /* rewritten only after a whole decode + rotate (>16.7 ms) */
 				back ^= 1;
 				uint32_t te = ticks();
 				uint32_t r_us = (tr - td) / TICKS_PER_US, all = (te - tf) / TICKS_PER_US + D.last_us;

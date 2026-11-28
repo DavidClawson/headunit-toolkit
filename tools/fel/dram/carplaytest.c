@@ -21,6 +21,8 @@
 #include "pair.h"
 #include "hashes.h"
 #include "bplist.h"
+#include "h264dec.h"
+#include "video.h"
 #include "third_party/monocypher/monocypher.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 
@@ -1404,6 +1406,39 @@ static void sps_size(const uint8_t *s, int n)
 	v_h = (int)((2 - fmo) * (hm + 1) * 16 - 2 * (ct + cb) * (2 - fmo));
 }
 
+/* decode and show: h264dec on the VE, then the 90-degree NV12 turn into one of two buffers for the VI layer */
+static h264dec HD;
+static int hd_ready, video_on, vid_back;
+static uint32_t vid_frames, vid_errs, vid_dec_us, vid_rot_us, vid_t0, vid_last_err;
+static void video_nal(const uint8_t *nal, int len)
+{
+	if (!hd_ready) {
+		ve_clock_on();
+		if (h264dec_init(&HD, 0x42000000u, 0x01000000u, VID_W, VID_H)) { vid_last_err = 1; return; }
+		hd_ready = 1;
+	}
+	int r = h264dec_nal(&HD, nal, len);
+	if (r < 0) { vid_errs++; vid_last_err = (uint32_t)-r; }
+	else if (r == 1) vid_dec_us += HD.last_us;
+}
+static void video_frame_done(void)
+{
+	if (!hd_ready) return;
+	int sl = h264dec_finish(&HD);
+	if (sl < 0) return;
+	dcache_flush();                                      /* the VE wrote the slot */
+	uint32_t t0 = ticks();
+	uint32_t dst = vid_back ? VID_ROT1 : VID_ROT0;
+	nv12_rotate((const uint8_t *)(uintptr_t)HD.slot_luma[sl], (const uint8_t *)(uintptr_t)HD.slot_chroma[sl],
+	            (uint8_t *)(uintptr_t)dst, (uint8_t *)(uintptr_t)(dst + VID_PW * VID_PH));
+	dcache_flush();
+	vid_rot_us += (ticks() - t0) / TICKS_PER_US;
+	if (!video_on) { video_layers_up(dst); video_on = 1; vid_t0 = millis(); }
+	else video_show(dst);
+	vid_back ^= 1;
+	vid_frames++;
+}
+
 static void screen_msg(uint8_t *h, uint8_t *b, int n)
 {
 	if (h[4] == 1) {                                     /* config: avcC, in clear; the stream (re)starts */
@@ -1415,6 +1450,13 @@ static void screen_msg(uint8_t *h, uint8_t *b, int n)
 			v_profile = rec[1]; v_level = rec[3];
 			int sl = rec[6] << 8 | rec[7];
 			if ((rec[5] & 31) && 8 + sl <= rn) { v_nal_sps++; sps_size(rec + 8, sl); }
+			/* every SPS, then every PPS, to the decoder */
+			int o = 6, ns = rec[5] & 31;
+			for (int i = 0; i < ns && o + 2 <= rn; i++) { int l = rec[o] << 8 | rec[o + 1]; o += 2; if (o + l > rn) break; video_nal(rec + o, l); o += l; }
+			if (o < rn) {
+				int np = rec[o++];
+				for (int i = 0; i < np && o + 2 <= rn; i++) { int l = rec[o] << 8 | rec[o + 1]; o += 2; if (o + l > rn) break; video_nal(rec + o, l); o += l; }
+			}
 		}
 		return;
 	}
@@ -1443,9 +1485,11 @@ static void screen_msg(uint8_t *h, uint8_t *b, int n)
 	for (int o = 0; o + 4 < n; ) {                       /* AVCC: 4-byte big-endian NAL lengths */
 		uint32_t l = (uint32_t)b[o] << 24 | (uint32_t)b[o + 1] << 16 | (uint32_t)b[o + 2] << 8 | b[o + 3];
 		if (l == 0 || o + 4 + (int)l > n) break;
-		if ((b[o + 4] & 31) == 5) { v_idr++; break; }
+		if ((b[o + 4] & 31) == 5) v_idr++;
+		video_nal(b + o + 4, (int)l);
 		o += 4 + (int)l;
 	}
+	video_frame_done();
 }
 
 static void screen_input(const uint8_t *d, int n)
@@ -1721,6 +1765,21 @@ static void status(void)
 {
 	uint32_t fb = display_fb() == FB0 ? FB1 : FB0;
 	gfx_target(fb);
+	if (video_on) {                                      /* CarPlay is on the VI layer: a translucent strip on top */
+		gfx_clear(0);
+		gfx_fill(0, 0, GW, 40, 0xA0101830);
+		char s[160], *p = str_cat(s, "CarPlay video ");
+		p = str_u(p, vid_frames); p = str_cat(p, " frames  ");
+		uint32_t el = millis() - vid_t0;
+		p = str_u(p, el ? vid_frames * 1000 / el : 0); p = str_cat(p, " fps  decode ");
+		p = str_u(p, vid_frames ? vid_dec_us / vid_frames : 0); p = str_cat(p, " us  rotate ");
+		p = str_u(p, vid_frames ? vid_rot_us / vid_frames : 0); p = str_cat(p, " us  err ");
+		p = str_u(p, vid_errs); if (vid_errs) { *p++ = '/'; p = str_u(p, vid_last_err); }
+		p = str_cat(p, "  stream "); p = str_u(p, v_frames); p = str_cat(p, " bad "); p = str_u(p, v_bad);
+		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
+		display_flip(fb);
+		return;
+	}
 	gfx_clear(0x101820);
 	char s[128], *p;
 	gfx_text(30, 16, "CarPlay USB role-switch test", &font16x32, 2, 0xffffff);
