@@ -7,7 +7,7 @@
 
 typedef struct { uint8_t dir, cmd, len, data[64]; } mcu_frame;   /* 02 dir cmd len data xor */
 
-enum { MCU_KEY_KNOB = 0x01, MCU_KEY_CW = 0x04, MCU_KEY_CCW = 0x05, MCU_KEY_PHONE = 0x06 };
+enum { MCU_KEY_KNOB = 0x01, MCU_KEY_MUTE = 0x02, MCU_KEY_CW = 0x04, MCU_KEY_CCW = 0x05, MCU_KEY_PHONE = 0x06, MCU_KEY_HOME = 0x09 };   /* 0x02, 0x09: bench 2026-11-28 */
 
 void mcu_init(void);
 void mcu_start(void);               /* stock start-up list: A4 A0 B7 C3 BA A7 B0(host up) */
