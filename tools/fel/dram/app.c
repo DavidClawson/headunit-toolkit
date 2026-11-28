@@ -177,8 +177,8 @@ static int handle(const event *e)
 		else if (e->key == MCU_KEY_KNOB) { st.page = home ? st.focus : -1; open_page(); }
 		else if (e->key == MCU_KEY_PHONE) st.banner_until = now_ms() + 2000;
 		else if (e->key == MCU_KEY_HOME) {
-			if (carplay_state() == CP_HIDDEN) carplay_show(1);   /* back to CarPlay */
-			else st.page = -1;
+			if (st.page < 0 && carplay_state() == CP_HIDDEN) carplay_show(1);   /* home screen: back to CarPlay */
+			else st.page = -1;                                                 /* a page: our home screen */
 		}
 		return 1;
 	case EV_TOUCH_DOWN:
