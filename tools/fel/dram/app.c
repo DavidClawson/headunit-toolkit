@@ -216,6 +216,34 @@ static int handle(const event *e)
 	return 0;
 }
 
+/* over CarPlay: a translucent volume box on the UI layer (ARGB above the video) for 1.5 s */
+#define OV_X 390
+#define OV_Y 560
+#define OV_W 500
+#define OV_H 110
+static void cp_volume_overlay(int show)
+{
+	static uint32_t until; static int up;
+	if (show) {
+		until = millis() + 1500;
+		gfx_target(display_fb());
+		gfx_rrect(OV_X, OV_Y, OV_W, OV_H, 24, 0xB0101830);
+		char s[24], *p = str_cat(s, snd_muted ? "Muted" : "Volume ");
+		if (!snd_muted) p = str_u(p, (unsigned)snd_vol);
+		gfx_text(OV_X + 28, OV_Y + 16, s, &font16x32, 1, 0xFFFFFFFF);
+		int bw = OV_W - 56, fill = snd_muted ? 0 : bw * snd_vol / SOUND_MAX;
+		gfx_fill(OV_X + 28, OV_Y + 68, bw, 16, 0x80FFFFFF);
+		gfx_fill(OV_X + 28, OV_Y + 68, fill, 16, snd_muted ? 0xFFFF6060 : 0xFF40C060);
+		dcache_flush();
+		up = 1;
+	} else if (up && (int32_t)(millis() - until) > 0) {
+		gfx_target(display_fb());
+		gfx_fill(OV_X, OV_Y, OV_W, OV_H, 0);           /* fully transparent again */
+		dcache_flush();
+		up = 0;
+	}
+}
+
 /* a crash shows where, instead of a frozen or blank screen */
 static char *hex8(char *p, uint32_t v) { for (int i = 28; i >= 0; i -= 4) *p++ = "0123456789abcdef"[(v >> i) & 15]; *p = 0; return p; }
 void on_trap(void)
@@ -300,8 +328,15 @@ int main(void)
 			}
 			if (cps == CP_VIDEO) {
 				event e;
-				while (input_next(&e))
-					if (e.type == EV_KEY && (e.key == MCU_KEY_CW || e.key == MCU_KEY_CCW)) { sound_step(e.key == MCU_KEY_CW ? 1 : -1); cfg.vol = snd_vol; }
+				while (input_next(&e)) {
+					if (e.type != EV_KEY) continue;
+					if (e.key == MCU_KEY_CW || e.key == MCU_KEY_CCW) sound_step(e.key == MCU_KEY_CW ? 1 : -1);   /* unmutes too */
+					else if (e.key == MCU_KEY_KNOB) { snd_muted = !snd_muted; sound_apply(); }
+					else continue;
+					cfg.vol = snd_vol; cfg.muted = snd_muted;
+					cp_volume_overlay(1);
+				}
+				cp_volume_overlay(0);
 				radio_tick(); call_ui_tick(); bt_poll();
 				continue;
 			}

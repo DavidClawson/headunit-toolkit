@@ -46,6 +46,7 @@
 #define TXHUBADDR (USB0 + 0x9A)
 #define TXHUBPORT (USB0 + 0x9B)
 #define RXFUNCADDR (USB0 + 0x9C)
+#define FRAME     (USB0 + 0x54)       /* last SOF frame number: the host ticks it every 125 us */
 #define ISCR      (USB0 + 0x400)
 
 #define H_RXPKTRDY  0x01
@@ -2206,9 +2207,15 @@ void carplay_poll(void)
 			vid_frames = vid_dec_us = vid_rot_us = 0;
 		}
 		cp_state = video_on ? CP_VIDEO : CP_CONNECTING;
-		/* gone: nothing from the phone for 5 s once it had found us, or never found us at all */
+		/* gone: the phone's SOF ticks stop (unplugged) for 500 ms once it had found us; or nothing from
+		   it for 30 s; or it never found us at all */
+		static uint16_t last_frame; static uint32_t frame_ms; static int frame_ticks;
+		uint16_t fr = rd16(FRAME);
+		if (!g_config) frame_ticks = 0;
+		if (fr != last_frame) { last_frame = fr; frame_ms = millis(); if (g_config && frame_ticks < 100) frame_ticks++; }
+		int sof_gone = frame_ticks >= 100 && millis() - frame_ms > 500;   /* only once the counter is seen ticking */
 		uint32_t quiet = millis() - last_rx_ms;
-		if ((g_config && quiet > 5000) || (!g_config && attempts >= 8 && millis() - since > 5000)) {
+		if ((g_config && (sof_gone || quiet > 30000)) || (!g_config && attempts >= 8 && millis() - since > 5000)) {
 			musb_stop();
 			session_reset();
 			cp_state = CP_WAITING;
