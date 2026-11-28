@@ -105,6 +105,18 @@ int main(void)
 		p = cat(p, ", VE "); p = dec(p, (int32_t)(busy_us / (total ? (uint32_t)total : 1u))); p = cat(p, " us/frame (max "); p = dec(p, (int32_t)D.max_us); p = cat(p, ")");
 		logf("%s  [%u ms total incl. display]  errors %u\n", res[q], ms, D.n_errors);
 	}
+	/* leave p_high's first three frames in slots 0-2 for a dump over FEL (DUMP lines) */
+	Q = &vdec_seqs[0];
+	if (!h264dec_init(&D, MEM, MEMSZ, W, H)) {
+		int pos = 0, len, open = 0, pics = 0; const uint8_t *nal;
+		while ((nal = h264_next_nal(Q->data, Q->len, &pos, &len)) && pics < 3) {
+			int t = nal[0] & 31;
+			if (open && (t == 7 || t == 8 || t == 9 || ((t == 1 || t == 5) && (nal[1] & 0x80)))) { h264dec_finish(&D); open = 0; pics++; if (pics == 3) break; }
+			if (h264dec_nal(&D, nal, len) == 1) open = 1;
+		}
+		dcache_flush();
+		for (int i = 0; i < 3; i++) logf("DUMP slot %d luma %08x chroma %08x poc %d\n", i, D.slot_luma[i], D.slot_chroma[i], D.pic[i].poc);
+	}
 	gfx_target(FB1);
 	row = 50;
 	for (int q = 0; q < 2; q++) { cat(s, res[q]); line(0xffffff); }

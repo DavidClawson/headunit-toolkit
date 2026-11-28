@@ -453,6 +453,19 @@ The working setup, which is cedrus's, now in `ve.c`:
 
 That settles risks 1, 2, 3 and 6 below. At about 3.5 ms per 720p frame, the decoder has ample headroom for 30–60 fps.
 
+### 4.9 Frame sequences (2026-11-28, `h264dec.c` + `h264seqtest.c`)
+
+Two 24-frame 1280×720 clips decode **bit-exact, 48/48 frames**. Three frames were also dumped over FEL and compared over the whole picture.
+
+| Clip | What it covers | VE time |
+|---|---|---|
+| `p_high` | High, P frames, 3 refs, weighted prediction, ref list modification (x264 duplicates refs for weightp) | 3.6 ms/frame |
+| `b_main` | Main, B frames, 2 slices per frame, IDR every 12, POC type 0 | 4.3 ms/frame (both slices) |
+
+**One bug on the way.** The prediction-weight table in VE SRAM is laid out **per list: 32 luma words, then 32 × {Cb, Cr} chroma words**, each `offset << 16 | weight`. It is not interleaved per reference.
+
+That layout gave an exact luma for ref 0, chroma weights of zero (an all-but-black chroma plane), and small luma errors wherever ref 1+ was used. A full-frame dump over FEL showed it at once: `xfel read` of the slot buffers, compared against `ffmpeg -pix_fmt nv12`.
+
 ## 5. Risks and unknowns, and the cheapest way to settle each
 
 | # | Risk | Cheapest check |

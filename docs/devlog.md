@@ -1157,3 +1157,19 @@ The decoded test pattern showed correctly on the panel.
 The parser was verified first against ffmpeg's `trace_headers`: 151/151 headers matched across five streams. The configuration came from the Linux cedrus driver's facts: VLD starting at the NAL header, DDR mode 3, physical addresses. It held on this chip unchanged.
 
 **Next:** P-frame sequences (reference frame management), then the live CarPlay stream.
+
+## 2026-11-28: H.264 frame sequences decode bit-exact
+
+`h264dec.c` adds the sequence logic on top of the VE driver:
+- POC types 0 and 2;
+- reference marking (sliding window and MMCO);
+- P/B reference lists, including list modification;
+- frame slots.
+
+Two 24-frame x264 clips decode with every frame matching ffmpeg:
+- High P-frames with weighted prediction, 3.6 ms per 720p frame;
+- Main B-frames with 2 slices per frame.
+
+The one bug was the weighted-prediction table layout in the VE's SRAM. It is all luma entries, then all chroma, not interleaved per reference. It was found by dumping decoded frames over FEL and diffing them against ffmpeg on the Mac.
+
+**Next:** the display engine's video layer, so frames reach the panel without the 63 ms CPU colour conversion.

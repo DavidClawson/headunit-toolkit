@@ -124,13 +124,15 @@ uint32_t ve_decode_slice(ve_ctx *v, const h264_sps *sps, const h264_pps *pps, co
 	if (sh->pred_weights) {
 		wr32(R(SHS_WP), (uint32_t)(sh->chroma_log2_wd & 7) << 4 | (uint32_t)(sh->luma_log2_wd & 7));
 		wr32(R(SRAM_OFF), SRAM_PRED_WEIGHT << 2);
-		for (int l = 0; l < 2; l++)
-			for (int i = 0; i < 32; i++) {
-				int on = (l == 0 || st == H264_B);
+		/* per list: the 32 luma entries, then the 32 x {Cb, Cr} chroma entries ({offset << 16 | weight}) */
+		for (int l = 0; l < 2; l++) {
+			int on = (l == 0 || st == H264_B);
+			for (int i = 0; i < 32; i++)
 				wr32(R(SRAM_DATA), on ? ((uint32_t)(sh->lw[l][i][1] & 0x1ff) << 16 | (uint32_t)(sh->lw[l][i][0] & 0x1ff)) : 0);
+			for (int i = 0; i < 32; i++)
 				for (int c = 0; c < 2; c++)
 					wr32(R(SRAM_DATA), on ? ((uint32_t)(sh->cw[l][i][c][1] & 0x1ff) << 16 | (uint32_t)(sh->cw[l][i][c][0] & 0x1ff)) : 0);
-			}
+		}
 	}
 	if (st == H264_P || st == H264_SP || st == H264_B) {
 		uint32_t wl[8]; for (int i = 0; i < 8; i++) wl[i] = (uint32_t)j->l0[4 * i] | (uint32_t)j->l0[4 * i + 1] << 8 | (uint32_t)j->l0[4 * i + 2] << 16 | (uint32_t)j->l0[4 * i + 3] << 24;
