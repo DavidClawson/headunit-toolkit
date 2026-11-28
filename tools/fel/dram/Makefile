@@ -36,3 +36,9 @@ carplaytest.elf: carplaytest.c $(COMMON) $(CRYPTO) bn.h srp.h pair.h hashes.h bp
 # the role-switch transition tested against the Mac (no iPhone)
 carplaymac.elf: carplaytest.c $(COMMON) $(CRYPTO) lib.h display.h gfx.h musb.h dram.ld
 	$(CROSS)gcc $(CFLAGS) -DMACTEST -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CRYPTO) $<
+
+# video engine: H.264 decode test (vdec_vectors.h is generated: python3 test/mk_vdec_vectors.py, needs ffmpeg)
+vdec_vectors.h: test/mk_vdec_vectors.py
+	python3 test/mk_vdec_vectors.py
+h264test.elf: h264test.c h264.c ve.c h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
+	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264.c ve.c $<
