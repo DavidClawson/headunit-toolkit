@@ -1116,7 +1116,16 @@ static int auth_setup(const uint8_t *body, int n, uint8_t *out, int cap)
 #define HID_UUID     "2a2a2a2a"
 #define AUDIO_PORT     7020            /* main audio (type 100): data 7020, control 7021; alt (101): 7022, 7023 */
 /* the phone's audio streams (docs/carplay-session.md §6): PCM 48 kHz, big-endian 16-bit, in RTP over UDP */
-static struct { uint8_t key[32]; int keyed, ch; int64_t type, fmt; uint32_t pkts, bad, lost, ctrl; uint16_t seq; int seq_ok; } aud[2];
+static struct {
+	uint8_t key[32]; int keyed, ch; int64_t type, fmt, cid; uint32_t pkts, bad, lost, ctrl; uint16_t seq; int seq_ok;
+	uint32_t lat_ms;                 /* audioLatencyMs from SETUP: the phone's playout lead */
+	int started; uint32_t ts0; uint64_t t0_ns;   /* the first packet's RTP timestamp and when it came */
+	uint32_t last_ms; int gap; uint32_t gaps;    /* packets stopping for > 1 s while set up */
+} aud[2];
+static int phone_tport;               /* the phone's timing port (SETUP #1) */
+static int feedback_reply(uint8_t *out, int cap);
+static uint32_t n_t210_out, n_t211_in, last_t210_ms; static uint64_t t210_pending;
+static int clk_synced; static int64_t clk_off;   /* our NTP clock = mono + clk_off (NTP units) */
 static uint32_t n_audio_setup;
 static uint8_t scr_key[32]; static int scr_keyed;
 static uint32_t setup110_ms;
@@ -1256,6 +1265,7 @@ static int setup_reply(const uint8_t *body, int n, uint8_t *out, int cap)
 		char *q = str_cat(phone_feats, "phone features ");
 		q = str_u(q, f >= 0 ? (uint32_t)bp_nodes[f].n : 0);
 		int ka = bp_int_of(bp_get(root, "keepAliveLowPower"), 0) != 0;
+		phone_tport = (int)bp_int_of(bp_get(root, "timingPort"), 0);
 		int r = bp_new_dict(4), ef = bp_new_array(1);
 		bp_set(r, "eventPort", bp_new_int(EVENT_PORT));
 		bp_set(r, "timingPort", bp_new_int(TIMING_PORT));
@@ -1287,7 +1297,8 @@ static int setup_reply(const uint8_t *body, int n, uint8_t *out, int cap)
 			hk(aud[a].key, salt, "DataStream-Output-Encryption-Key");
 			aud[a].type = ty; aud[a].fmt = bp_int_of(bp_get(s, "audioFormat"), 0x8000);
 			aud[a].ch = (aud[a].fmt & 0x5554) ? 1 : 2;   /* the mono PCM bits */
-			aud[a].seq_ok = 0; aud[a].keyed = 1;
+			aud[a].seq_ok = 0; aud[a].keyed = 1; aud[a].cid = cid; aud[a].started = 0; aud[a].gap = 0;
+			aud[a].lat_ms = (uint32_t)bp_int_of(bp_get(s, "audioLatencyMs"), 0);
 			int e = bp_new_dict(4);
 			bp_set(e, "type", bp_new_int(ty));
 			bp_set(e, "dataPort", bp_new_int(AUDIO_PORT + 2 * a));
@@ -1393,7 +1404,11 @@ static void handle_requests(tconn *c)
 				if (ty >= 0 && bp_nodes[ty].p) for (int i = 0; i < bp_nodes[ty].n && k < 14; i++) { uint8_t ch = bp_nodes[ty].p[i]; tg[k++] = ch >= 32 && ch < 127 ? (char)ch : '.'; }
 				tg[k] = 0; log_tag(tg);
 			}
-			else if (s_starts(path, "/feedback")) { if (!n_feedback++) log_tag("FB"); }
+			else if (s_starts(path, "/feedback")) {
+				if (!n_feedback++) log_tag("FB");
+				int a = feedback_reply(out, sizeof out);
+				if (a > 0) { respond_t(c, proto, cseq, PLIST, out, a); answered = 1; }
+			}
 			else if (s_eq(method, "TEARDOWN")) {       /* which streams went */
 				bp_reset(); int r = bp_parse(body, clen), ss = r >= 0 ? bp_get(r, "streams") : -1;
 				char tg[24] = "TD"; char *q = tg + 2;
@@ -1638,6 +1653,49 @@ static void on_tcp(const uint8_t *f, const uint8_t *ip, const uint8_t *p, int pl
 	}
 }
 
+/* ---- clock: a 64-bit monotonic time from the 24 MHz counter, and an NTP clock synced to the phone ---- */
+static uint64_t mono_ns(void)
+{
+	static uint32_t last; static uint64_t hi;
+	uint32_t t = ticks();
+	if (t < last) hi += 1ull << 32;
+	last = t;
+	return ((hi | t) * 125u) / 3u;                  /* 24 ticks per us: ns = ticks * 1000 / 24 */
+}
+static uint64_t mono_ntp(void) { uint64_t ns = mono_ns(); return (ns / 1000000000u) << 32 | ((ns % 1000000000u) << 32) / 1000000000u; }
+static uint64_t ntp_now(void);
+static uint64_t cp_ntp(void)                        /* now, on the phone's clock once synced */
+{
+	static int based;
+	if (!based) { clk_off = (int64_t)(ntp_now() - mono_ntp()); based = 1; }
+	return mono_ntp() + (uint64_t)clk_off;
+}
+
+/* /feedback with audio flowing: where each stream is in its own sample count, now */
+static int feedback_reply(uint8_t *out, int cap)
+{
+	if (!aud[0].keyed && !aud[1].keyed) return 0;      /* no audio: a bare 200 */
+	bp_reset();
+	int r = bp_new_dict(1), arr = bp_new_array(2);
+	for (int a = 0; a < 2; a++) if (aud[a].keyed) {
+		int e = bp_new_dict(6);
+		bp_set(e, "type", bp_new_int(aud[a].type));
+		bp_set(e, "sampleRate", bp_new_int(48000));
+		if (aud[a].started) {
+			uint64_t now = mono_ns(), el = now - aud[a].t0_ns, lag = (uint64_t)aud[a].lat_ms * 1000000u;
+			uint64_t played = el > lag ? el - lag : 0;
+			uint32_t st = aud[a].ts0 + (uint32_t)(played * 48u / 1000000u);
+			bp_set(e, "streamConnectionID", bp_new_int(aud[a].cid));
+			bp_set(e, "timestamp", bp_new_int((int64_t)cp_ntp()));
+			bp_set(e, "timestampRawNs", bp_new_int((int64_t)now));
+			bp_set(e, "sampleTime", bp_new_int(st));
+		}
+		bp_push(arr, e);
+	}
+	bp_set(r, "streams", arr);
+	return bp_write(r, out, cap);
+}
+
 /* ---- timing (NTP-style, UDP): answer each 210 with a 211 ---- */
 static void udp_send(const uint8_t *dmac, const uint8_t *dst, uint16_t sport, uint16_t dport, const uint8_t *d, int n)
 {
@@ -1662,10 +1720,24 @@ static void on_udp_session(const uint8_t *f, const uint8_t *ip, const uint8_t *u
 	uint16_t sp = (uint16_t)(u[0] << 8 | u[1]), dp = (uint16_t)(u[2] << 8 | u[3]);
 	const uint8_t *d = u + 8; int n = ul - 8;
 	if (dp == KEEPALIVE_PORT) { n_keepalive++; return; }
-	if (dp != TIMING_PORT || n < 32 || (d[1] & 0x7F) != (210 & 0x7F)) return;
+	if (dp != TIMING_PORT || n < 32) return;
+	if ((d[1] & 0x7F) == (211 & 0x7F)) {                /* the phone answering our 210: adjust our clock */
+		uint64_t t4 = cp_ntp(), t1 = 0, t2 = 0, t3 = 0;
+		for (int i = 0; i < 8; i++) { t1 = t1 << 8 | d[8 + i]; t2 = t2 << 8 | d[16 + i]; t3 = t3 << 8 | d[24 + i]; }
+		if (t1 != t210_pending) return;
+		t210_pending = 0; n_t211_in++;
+		int64_t rtt = (int64_t)(t4 - t1) - (int64_t)(t3 - t2);
+		if (rtt < 0) return;
+		int64_t off = ((int64_t)(t2 - t1) + (int64_t)(t3 - t4)) / 2;
+		const int64_t STEP = 549755814;                 /* 128 ms in NTP units */
+		if (!clk_synced || off > STEP || off < -STEP) clk_off += off; else clk_off += off / 8;
+		clk_synced = 1;
+		return;
+	}
+	if ((d[1] & 0x7F) != (210 & 0x7F)) return;
 	n_timing++;
 	uint8_t r[32] = { 0 };
-	uint64_t now = ntp_now();
+	uint64_t now = cp_ntp();
 	r[0] = 0x80; r[1] = 0xD3; r[2] = 0; r[3] = 7;
 	memcpy(r + 8, d + 24, 8);
 	for (int i = 0; i < 8; i++) { r[16 + i] = (uint8_t)(now >> (56 - 8 * i)); r[24 + i] = r[16 + i]; }
@@ -1689,6 +1761,9 @@ static void on_audio_udp(int dp, const uint8_t *d, int n)
 	if (aud[a].seq_ok && seq != (uint16_t)(aud[a].seq + 1)) aud[a].lost += (uint16_t)(seq - aud[a].seq - 1) < 1000 ? (uint16_t)(seq - aud[a].seq - 1) : 0;
 	aud[a].seq = seq; aud[a].seq_ok = 1;
 	aud[a].pkts++;
+	if (!aud[a].started) { aud[a].started = 1; aud[a].ts0 = (uint32_t)d[4] << 24 | (uint32_t)d[5] << 16 | (uint32_t)d[6] << 8 | d[7]; aud[a].t0_ns = mono_ns(); }
+	aud[a].last_ms = millis();
+	if (aud[a].gap) { aud[a].gap = 0; log_tag(a ? "A1back" : "A0back"); }
 	int frames = len / (2 * aud[a].ch);
 	if (frames > 2048) frames = 2048;
 	for (int i = 0; i < frames; i++) {                 /* big-endian samples; mono goes to both sides */
@@ -1942,8 +2017,11 @@ static void status(void)
 			if (aud[a].lost) { p = str_cat(p, " lost "); p = str_u(p, aud[a].lost); }
 			p = str_cat(p, " q "); p = str_u(p, as.level / 48); p = str_cat(p, "ms u "); p = str_u(p, as.underruns);
 			p = str_cat(p, " fmt "); p = hexn(p, (uint32_t)aud[a].fmt, 4); p = str_cat(p, " ctl "); p = str_u(p, aud[a].ctrl);
+			if (aud[a].gaps) { p = str_cat(p, " gaps "); p = str_u(p, aud[a].gaps); }
 		}
 		if (!aud[0].keyed && !aud[1].keyed) { p = str_cat(p, "audio: no SETUP ("); p = str_u(p, n_audio_setup); p = str_cat(p, ")"); }
+		p = str_cat(p, " sync "); p = str_u(p, n_t211_in); *p++ = '/'; p = str_u(p, n_t210_out); *p = 0;
+		p = str_cat(p, " fb "); p = str_u(p, (uint32_t)n_feedback);
 		p = str_cat(p, " out "); p = str_u(p, audio_stats.frames / 48000); p = str_cat(p, "s under "); p = str_u(p, audio_stats.underruns);
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
 		{ int k = req_log_n > 28 ? req_log_n - 28 : 0; p = str_cat(p, "  "); p = str_cat(p, req_log + k); }
@@ -2142,6 +2220,7 @@ static void session_reset(void)
 	for (int i = 0; i < AUDIO_STREAMS; i++) audio_stream_reset(i);
 	memset(aud, 0, sizeof aud);
 	memset(cn, 0, sizeof cn);
+	phone_tport = 0; t210_pending = 0; last_t210_ms = 0; n_t210_out = n_t211_in = 0; clk_synced = 0;
 	scr_keyed = 0; sc_ctr = 0; sb_n = 0; setup110_ms = 0; n_s110 = 0; sess_setup1 = 0; n_audio_setup = 0;
 	v_cfg = v_frames = v_bad = v_idr = v_bytes = 0; v_profile = -1;
 	pc.ps_state = 0; pc.pv_state = 0; pc.verified = 0; pc.last_err = 0; pc.transient = 0;
@@ -2213,6 +2292,18 @@ void carplay_poll(void)
 		static const int gaps[] = { 100, 500, 1000, 2000 };
 		device_poll();
 		if (video_on) touch_poll();
+		(void)mono_ns();                                 /* keep its 32-bit wrap count current */
+		if (phone_tport && have_phone_ll && cn[C_CTRL].state == 2 && millis() - last_t210_ms >= 1000) {
+			last_t210_ms = millis();
+			uint8_t q[32] = { 0 };
+			q[0] = 0x80; q[1] = 0xD2; q[3] = 7;
+			t210_pending = cp_ntp();
+			for (int i = 0; i < 8; i++) q[24 + i] = (uint8_t)(t210_pending >> (56 - 8 * i));
+			udp_send(phone_mac, phone_ll, TIMING_PORT, (uint16_t)phone_tport, q, 32);
+			n_t210_out++;
+		}
+		for (int a = 0; a < 2; a++)
+			if (aud[a].keyed && aud[a].started && !aud[a].gap && millis() - aud[a].last_ms > 1000) { aud[a].gap = 1; aud[a].gaps++; log_tag(a ? "A1gap" : "A0gap"); }
 		uint32_t resets;
 		musb_stats(&resets, 0);
 		if (!resets && millis() - since > 3000 && attempts < 8) {   /* phone hasn't found us: reconnect */
