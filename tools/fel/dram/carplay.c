@@ -1775,6 +1775,7 @@ static void on_audio_udp(int dp, const uint8_t *d, int n)
 		int16_t r = aud[a].ch == 2 ? (int16_t)(p[2] << 8 | p[3]) : l;
 		lr[2 * i] = l; lr[2 * i + 1] = r;
 	}
+	if (cp_hidden) return;                               /* our screens are silent: CarPlay audio waits */
 	audio_stream_write(a, lr, frames);
 }
 
@@ -2256,6 +2257,7 @@ void carplay_show(int on)
 	if (!on) {
 		if (cp_hidden || !vid_have) return;
 		cp_hidden = 1;
+		for (int i = 0; i < AUDIO_STREAMS; i++) audio_stream_reset(i);   /* silent behind our UI */
 		if (video_on) { video_layers_down(); video_on = 0; }
 		if (touch_down[0] || touch_down[1]) {            /* lift any finger the phone thinks is down */
 			uint8_t rep[12] = { 0 }; rep[6] = 1; hid_send(rep);

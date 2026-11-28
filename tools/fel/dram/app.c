@@ -95,13 +95,14 @@ static void draw(void)
 		else {
 			const char *n = home_tile_name(st.page);
 			gfx_text((GW - gfx_text_w(n, &font16x32, 3)) / 2, 260, n, &font16x32, 3, 0xffffff);
-			const char *m = "nothing here yet: knob push or Back to return";
+			const char *m = st.page == 2 ? (carplay_state() == CP_WAITING ? "Plug an iPhone into the USB port" : "CarPlay is starting...")
+			                             : "nothing here yet: knob push or Back to return";
 			gfx_text((GW - gfx_text_w(m, &font8x16, 1)) / 2, 400, m, &font8x16, 1, 0xc8d4ec);
 		}
 	}
 	if (bt.call) call_ui_draw(st.pressed);
 	const char *note = carplay_state() == CP_CONNECTING ? "iPhone: starting CarPlay..." : st.page == 0 ? radio_note() : 0;
-	if (!note && carplay_state() == CP_HIDDEN && st.page < 0) note = "CarPlay: press home to return";
+	if (!note && carplay_state() == CP_HIDDEN && st.page < 0) note = "CarPlay muted: press home to return";
 	if (now_ms() < st.banner_until || note) {
 		gfx_rrect(340, 160, 600, 90, 30, 0x2b8a3e);
 		const char *b = note ? note : "Phone key";
@@ -133,6 +134,7 @@ static void describe(const event *e)
 
 static void open_page(void)
 {
+	if (st.page == 2 && carplay_state() == CP_HIDDEN) { carplay_show(1); st.page = -1; return; }   /* the CarPlay tile */
 	if (st.page == 0) { radio_open(); cfg.source = SRC_RADIO; }
 	if (st.page == 1) { bt_ui_open(); cfg.source = SRC_BT; }
 }

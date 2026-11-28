@@ -5,7 +5,7 @@
 static const struct { uint32_t c; const char *l, *s; } tiles[HOME_TILES] = {
 	{ 0xd9480f, "Radio", "FM / AM" },
 	{ 0x1971c2, "Bluetooth", "Phone & audio" },
-	{ 0x2f9e44, "Media", "USB / SD" },
+	{ 0x2f9e44, "CarPlay", "iPhone on USB" },
 	{ 0x6741d9, "Settings", "Display & sound" },
 };
 
