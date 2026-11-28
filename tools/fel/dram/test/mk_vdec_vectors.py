@@ -25,6 +25,38 @@ with tempfile.TemporaryDirectory() as d:
         uv = W * H
         chroma = [[(y[uv + ((15 + 60 * j) // 2) * W + 40 + 80 * i], y[uv + ((15 + 60 * j) // 2) * W + 41 + 80 * i]) for i in range(16)] for j in range(12)]
         names.append((name, len(b), luma, chroma))
+SEQS = [  # name, profile, x264 params, frames
+    ('p_high', 'high', 'slices=1:bframes=0:ref=3:keyint=60:crf=30', 24),
+    ('b_main', 'main', 'slices=2:bframes=2:b-pyramid=none:ref=2:keyint=12:crf=30', 24),
+]
+out.append('typedef struct { const char *name; const uint8_t *data; int len, frames; const uint8_t (*luma)[24][32]; const uint8_t (*chroma)[12][16][2]; } vdec_seq;')
+seqs = []
+with tempfile.TemporaryDirectory() as d:
+    for name, prof, params, nf in SEQS:
+        es, raw = os.path.join(d, name + '.h264'), os.path.join(d, name + '.nv12')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={W}x{H}:rate=30', '-frames:v', str(nf),
+                        '-c:v', 'libx264', '-profile:v', prof, '-x264-params', params, '-pix_fmt', 'yuv420p',
+                        '-bsf:v', 'h264_mp4toannexb', '-f', 'h264', es], check=True)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', es, '-f', 'rawvideo', '-pix_fmt', 'nv12', raw], check=True)
+        b, y = open(es, 'rb').read(), open(raw, 'rb').read()
+        fs = W * H * 3 // 2
+        out.append(f'static const uint8_t seq_{name}[{len(b)}] = {{')
+        for i in range(0, len(b), 24): out.append('\t' + ','.join(str(x) for x in b[i:i + 24]) + ',')
+        out.append('};')
+        out.append(f'static const uint8_t seq_{name}_luma[{nf}][24][32] = {{')
+        for k in range(nf):
+            fr = y[k * fs:(k + 1) * fs]
+            out.append('\t{' + ','.join('{' + ','.join(str(fr[(15 + 30 * j) * W + 20 + 40 * i]) for i in range(32)) + '}' for j in range(24)) + '},')
+        out.append('};')
+        out.append(f'static const uint8_t seq_{name}_chroma[{nf}][12][16][2] = {{')
+        for k in range(nf):
+            fr = y[k * fs:(k + 1) * fs]; uv = W * H
+            out.append('\t{' + ','.join('{' + ','.join('{%d,%d}' % (fr[uv + ((15 + 60 * j) // 2) * W + 40 + 80 * i], fr[uv + ((15 + 60 * j) // 2) * W + 41 + 80 * i]) for i in range(16)) + '}' for j in range(12)) + '},')
+        out.append('};')
+        seqs.append((name, len(b), nf))
+out.append('static const vdec_seq vdec_seqs[] = {')
+for name, n, nf in seqs: out.append(f'\t{{ "{name}", seq_{name}, {n}, {nf}, seq_{name}_luma, seq_{name}_chroma }},')
+out.append('};')
 out.append('static const vdec_vector vdec_vectors[] = {')
 for name, n, luma, chroma in names:
     out.append(f'\t{{ "{name}", vec_{name}, {n},')
@@ -32,4 +64,4 @@ for name, n, luma, chroma in names:
     out.append('\t  {' + ','.join('{' + ','.join('{%d,%d}' % c for c in r) + '}' for r in chroma) + '} },')
 out.append('};')
 open('vdec_vectors.h', 'w').write('\n'.join(out) + '\n')
-print('vdec_vectors.h:', ', '.join(f'{n} {l} B' for n, l, _, _ in names))
+print('vdec_vectors.h:', ', '.join(f'{n} {l} B' for n, l, _, _ in names), '|', ', '.join(f'{n} {nf} frames {l} B' for n, l, nf in seqs))

@@ -42,3 +42,4 @@ tools/fel/dram/test/session_host
 tools/fel/dram/test/session_host.c
 tools/fel/dram/vdec_vectors.h
 tools/fel/dram/test/h264_host
+tools/fel/dram/test/h264dec_host
