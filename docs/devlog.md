@@ -1142,3 +1142,18 @@ All of this is tested on the Mac with a real x264 stream (`tools/fel/dram/test/s
 **Converting and rotating on the CPU is too slow for video:**
 - It takes 63 ms per 1280×720 frame even with the D-cache on, which is fine for a still frame but not for 30 fps.
 - The real path is the display engine's video layer, where the hardware does the colour conversion.
+
+## 2026-11-28: first H.264 frame decoded in hardware
+
+Stage 2 (`tools/fel/dram/h264test.c`, with `h264.c` for the header parser and `ve.c` for the video engine driver). Two 1280×720 IDR frames from x264 both decoded on the first configuration tried, matching ffmpeg's decode exactly at every sample point:
+
+| Frame | Decode time |
+|---|---|
+| Baseline / CAVLC | 3.1 ms |
+| High / CABAC | 3.5 ms |
+
+The decoded test pattern showed correctly on the panel.
+
+The parser was verified first against ffmpeg's `trace_headers`: 151/151 headers matched across five streams. The configuration came from the Linux cedrus driver's facts: VLD starting at the NAL header, DDR mode 3, physical addresses. It held on this chip unchanged.
+
+**Next:** P-frame sequences (reference frame management), then the live CarPlay stream.

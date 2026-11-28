@@ -436,6 +436,23 @@ then the VI-layer path.
 | SRAM port | Writes accepted. Reading `0x2E4` returns the last word written and `0x2E0` doesn't advance on reads, so the port can't be read back this way (cedrus only writes) |
 | CPU NV12 → rotated XRGB, 1280×720 | **463 ms** D-cache off, **63 ms** on (1008 MHz). Too slow for 30 fps on its own: use the VI layer (the DE does YUV→RGB; the CPU only transposes NV12), or the VE's rotate output |
 
+### 4.8 Stage 2 bench results (2026-11-28, `h264test.c`): first frame decoded
+
+Both 1280×720 IDR test frames decoded **on the first try** of the setup search, matching ffmpeg's decode exactly: 768/768 luma and 384/384 chroma sample points.
+
+| Stream | Decode time | Status (`0x228`) |
+|---|---|---|
+| Baseline, CAVLC, 40 KB | 3.1 ms | `0x50000001` |
+| High, CABAC, 8×8 transform, 33 KB | 3.5 ms | `0x00010001` |
+
+The working setup, which is cedrus's, now in `ve.c`:
+- The VLD starts at the **NAL header byte**, then flushes `header_bits` counted from that byte in the RBSP. For CABAC, the alignment bits are not included.
+- `VE_MODE` = `0x00130000 | 1` (2 MB rec-write, DDR mode 3), even with our 16-bit DDR2.
+- **CPU physical addresses** (`0x4…`).
+- Linear NV12 output via `0xEC = 0x40`.
+
+That settles risks 1, 2, 3 and 6 below. At about 3.5 ms per 720p frame, the decoder has ample headroom for 30–60 fps.
+
 ## 5. Risks and unknowns, and the cheapest way to settle each
 
 | # | Risk | Cheapest check |
