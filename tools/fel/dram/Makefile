@@ -30,12 +30,14 @@ stage1.fw: stage1.bin
 
 # CarPlay receiver pieces: pairing (SRP-6a, Ed25519, X25519, ChaCha20-Poly1305 via Monocypher)
 CRYPTO = bn.c srp.c pair.c hashes.c bplist.c h264dec.c h264.c ve.c video.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
-carplaytest.elf: carplaytest.c $(COMMON) $(CRYPTO) bn.h srp.h pair.h hashes.h bplist.h h264dec.h h264.h ve.h video.h lib.h display.h gfx.h musb.h twi.h dram.ld
-	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CRYPTO) $<
+CARPLAY = carplay.c $(CRYPTO)
+CARPLAY_H = carplay.h bn.h srp.h pair.h hashes.h bplist.h h264dec.h h264.h ve.h video.h lib.h display.h gfx.h musb.h twi.h audio.h gt911.h
+carplaytest.elf: carplaytest.c $(COMMON) $(CARPLAY) $(CARPLAY_H) dram.ld
+	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CARPLAY) $<
 
 # the role-switch transition tested against the Mac (no iPhone)
-carplaymac.elf: carplaytest.c $(COMMON) $(CRYPTO) lib.h display.h gfx.h musb.h dram.ld
-	$(CROSS)gcc $(CFLAGS) -DMACTEST -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CRYPTO) $<
+carplaymac.elf: carplaytest.c $(COMMON) $(CARPLAY) $(CARPLAY_H) dram.ld
+	$(CROSS)gcc $(CFLAGS) -DMACTEST -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $(CARPLAY) $<
 
 # video engine: H.264 decode test (vdec_vectors.h is generated: python3 test/mk_vdec_vectors.py, needs ffmpeg)
 vdec_vectors.h: test/mk_vdec_vectors.py
