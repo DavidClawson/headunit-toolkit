@@ -71,7 +71,7 @@ static void trial(const char *what, uint32_t r300, uint32_t r304, uint32_t r308,
 	uint32_t pq, pt;
 	uint32_t q = listen(what, "Stay quiet...", 0x8aa0c8, nch, 4000, &pq);
 	uint32_t t = listen(what, "TALK now (near the mic)", 0x40c060, nch, 4000, &pt);
-	logf("  %-34s quiet rms %5u peak %5u | talk rms %5u peak %5u%s\n", what, q, pq, t, pt, t > 3 * q + 20 ? "   <-- responds" : "");
+	logf("  %s: quiet rms %5u peak %5u | talk rms %5u peak %5u%s\n", what, q, pq, t, pt, t > 3 * q + 20 ? "   <-- responds" : "");
 }
 
 int main(void)
