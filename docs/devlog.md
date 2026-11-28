@@ -1193,3 +1193,5 @@ The live UI updates (track changes, maps), with 0 decode errors.
 **First run: about 3 fps.** The iPhone `main()` never turned on the D-cache (only the Mac self-test one did), so the rotate took 227 ms instead of 17 ms. The fix turns the cache on, redraws the status strip in place instead of full redraws with a flip, and adds a 3 s no-frames timeout that drops back to the status screen (unplugging used to freeze the last frame).
 
 **Touch is next.** The HID device is already declared in `/info`.
+
+**Later the same day: the speed fix ran at 25 fps (992 frames, 0 errors), and touch works.** The GT911's points become our 2-finger HID report. Each report goes to the phone as `POST /command {type: hidSendReport, uuid, hidReport}` on the encrypted event channel, polled every 8 ms. On the bench, taps, drags and pinch all land correctly with no coordinate correction. The panel's touch coordinates map straight onto the 1280×720 CarPlay screen. Next: audio.
