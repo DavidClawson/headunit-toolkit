@@ -23,6 +23,7 @@
 #include "bplist.h"
 #include "h264dec.h"
 #include "video.h"
+#include "gt911.h"
 #include "third_party/monocypher/monocypher.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 
@@ -1765,6 +1766,62 @@ static void device_poll(void)
 }
 
 /* ---- screen ---- */
+/* touch (docs/carplay-session.md §7): GT911 points -> our 2-finger HID report -> POST /command
+   {type hidSendReport, uuid, hidReport} on the event channel. The panel's touch coordinates map
+   straight onto the 1280x720 CarPlay screen (same as input.c). */
+static int touch_ok, touch_down[2];
+static uint16_t touch_xmax, touch_ymax;
+static uint32_t n_touch, n_hid, n_hid_drop, evt_cseq, touch_last_ms;
+static uint16_t touch_lx[2], touch_ly[2];
+static void hid_send(const uint8_t rep[12])
+{
+	tconn *c = &cn[C_EVT];
+	if (c->state != 2 || !c->enc || c->txq_n > 12000) { n_hid_drop++; return; }
+	static uint8_t body[256], msg[512];
+	bp_reset();
+	int r = bp_new_dict(3);
+	bp_set(r, "type", bp_new_str("hidSendReport"));
+	bp_set(r, "uuid", bp_new_str(HID_UUID));
+	bp_set(r, "hidReport", bp_new_data(rep, 12));
+	int n = bp_write(r, body, sizeof body);
+	if (n <= 0) { n_hid_drop++; return; }
+	char *q = str_cat((char *)msg, "POST /command RTSP/1.0\r\nContent-Type: " PLIST "\r\nContent-Length: ");
+	q = str_u(q, (uint32_t)n); q = str_cat(q, "\r\nCSeq: "); q = str_u(q, ++evt_cseq); q = str_cat(q, "\r\n\r\n");
+	int hl = (int)(q - (char *)msg);
+	memcpy(msg + hl, body, (size_t)n);
+	send_maybe_enc(c, msg, hl + n);
+	n_hid++;
+}
+static void touch_poll(void)
+{
+	if (!touch_ok || millis() - touch_last_ms < 8) return;
+	touch_last_ms = millis();
+	touch_pt p[5];
+	int n = gt911_poll(p, 5);
+	if (n < 0) return;                                   /* no new frame */
+	int down[2] = { 0, 0 }; uint16_t x[2] = { 0, 0 }, y[2] = { 0, 0 };
+	for (int i = 0; i < n && i < 2; i++) {
+		uint32_t px = (uint32_t)p[i].x * 1280u / touch_xmax, py = (uint32_t)p[i].y * 720u / touch_ymax;
+		x[i] = (uint16_t)(px > 1279 ? 1279 : px); y[i] = (uint16_t)(py > 719 ? 719 : py); down[i] = 1;
+	}
+	int changed = 0;
+	for (int i = 0; i < 2; i++) {
+		if (down[i] != touch_down[i] || (down[i] && (x[i] != touch_lx[i] || y[i] != touch_ly[i]))) changed = 1;
+		if (down[i] && !touch_down[i]) n_touch++;
+	}
+	if (!changed) return;
+	uint8_t rep[12];
+	for (int i = 0; i < 2; i++) {
+		uint16_t rx = down[i] ? x[i] : touch_lx[i], ry = down[i] ? y[i] : touch_ly[i];   /* a lift keeps its last spot */
+		uint8_t *s = rep + 6 * i;
+		s[0] = (uint8_t)i; s[1] = (uint8_t)down[i];
+		s[2] = (uint8_t)rx; s[3] = (uint8_t)(rx >> 8); s[4] = (uint8_t)ry; s[5] = (uint8_t)(ry >> 8);
+		if (down[i]) { touch_lx[i] = x[i]; touch_ly[i] = y[i]; }
+		touch_down[i] = down[i];
+	}
+	hid_send(rep);
+}
+
 static void status(void)
 {
 	uint32_t fb = display_fb() == FB0 ? FB1 : FB0;
@@ -1784,7 +1841,8 @@ static void status(void)
 		p = str_u(p, vid_frames ? vid_dec_us / vid_frames : 0); p = str_cat(p, " us  rotate ");
 		p = str_u(p, vid_frames ? vid_rot_us / vid_frames : 0); p = str_cat(p, " us  err ");
 		p = str_u(p, vid_errs); if (vid_errs) { *p++ = '/'; p = str_u(p, vid_last_err); }
-		p = str_cat(p, "  stream "); p = str_u(p, v_frames); p = str_cat(p, " bad "); p = str_u(p, v_bad);
+		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
+		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
 		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
 		dcache_flush();
 		return;
@@ -2007,6 +2065,7 @@ int main(void)
 	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* keep the boot ROM's USB handler out */
 
 	mfi_init();                                          /* certificate ready before the phone asks */
+	{ char id[5]; uint16_t fw; touch_ok = gt911_init(id, &touch_xmax, &touch_ymax, &fw) == 0 && touch_xmax && touch_ymax; }
 	pairing_init();
 	/* host mode with USB-A's 5 V on, as in iphonetest.c */
 	wr32(0x02000098, (rd32(0x02000098) & ~(0xFu << 8)) | (1u << 8));    /* PD18 output */
@@ -2049,6 +2108,7 @@ int main(void)
 	uint32_t since = millis();
 	for (;;) {
 		device_poll();
+		if (video_on) touch_poll();
 		uint32_t resets;
 		musb_stats(&resets, 0);
 		if (!resets && millis() - since > 3000 && attempts < 8) {   /* phone hasn't found us: reconnect */
