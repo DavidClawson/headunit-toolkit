@@ -331,7 +331,12 @@ int main(void)
 				while (input_next(&e)) {
 					if (e.type != EV_KEY) continue;
 					if (e.key == MCU_KEY_CW || e.key == MCU_KEY_CCW) sound_step(e.key == MCU_KEY_CW ? 1 : -1);   /* unmutes too */
-					else if (e.key == MCU_KEY_KNOB) { snd_muted = !snd_muted; sound_apply(); }
+					else if (e.key == MCU_KEY_KNOB) {      /* one toggle per push: a second event within 400 ms is the same push */
+						static uint32_t last_push;
+						if (millis() - last_push < 400) continue;
+						last_push = millis();
+						snd_muted = !snd_muted; sound_apply();
+					}
 					else if (e.key == MCU_KEY_PHONE) {      /* diagnostics strip on/off */
 						carplay_debug = !carplay_debug;
 						if (!carplay_debug) { gfx_target(display_fb()); gfx_fill(0, 0, GW, 76, 0); dcache_flush(); }
