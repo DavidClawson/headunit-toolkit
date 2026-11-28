@@ -969,10 +969,15 @@ static char first_ctype[40];
 static int s_eq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 static int s_starts(const char *a, const char *b) { while (*b && *a == *b) { a++; b++; } return *b == 0; }
 static void mmove(uint8_t *d, const uint8_t *s, int n) { for (int i = 0; i < n; i++) d[i] = s[i]; }   /* d < s only */
-static void log_tag(const char *t)
+static void log_tag(const char *t)                  /* rolling: the oldest tags drop off the front */
 {
-	if (req_log_n > (int)sizeof req_log - 12) return;
-	if (req_log_n) req_log[req_log_n++] = ' ';
+	int tl = 0; while (t[tl]) tl++;
+	while (req_log_n && req_log_n + tl + 2 > (int)sizeof req_log) {
+		int k = 0; while (k < req_log_n && req_log[k] != ' ') k++;
+		if (k < req_log_n) k++;
+		mmove((uint8_t *)req_log, (uint8_t *)req_log + k, req_log_n - k); req_log_n -= k; req_log[req_log_n] = 0;
+	}
+	if (req_log_n && req_log_n < (int)sizeof req_log - 1) req_log[req_log_n++] = ' ';
 	while (*t && req_log_n < (int)sizeof req_log - 1) req_log[req_log_n++] = *t++;
 	req_log[req_log_n] = 0;
 }
@@ -1379,9 +1384,24 @@ static void handle_requests(tconn *c)
 			answered = 1;
 		} else {                                        /* RECORD, /command, /feedback, TEARDOWN, ...: 200 */
 			if (s_eq(method, "RECORD")) { n_record++; log_tag("REC"); }
-			else if (s_starts(path, "/command")) { if (!n_cmd++) log_tag("CMD"); }
+			else if (s_starts(path, "/command")) {      /* the phone's command names (e.g. modesChanged) */
+				n_cmd++;
+				bp_reset(); int r = bp_parse(body, clen), ty = r >= 0 ? bp_get(r, "type") : -1;
+				char tg[24] = "C:"; int k = 2;
+				if (ty >= 0 && bp_nodes[ty].p) for (int i = 0; i < bp_nodes[ty].n && k < 14; i++) { uint8_t ch = bp_nodes[ty].p[i]; tg[k++] = ch >= 32 && ch < 127 ? (char)ch : '.'; }
+				tg[k] = 0; log_tag(tg);
+			}
 			else if (s_starts(path, "/feedback")) { if (!n_feedback++) log_tag("FB"); }
-			else if (s_eq(method, "TEARDOWN")) log_tag("TEARDOWN");
+			else if (s_eq(method, "TEARDOWN")) {       /* which streams went */
+				bp_reset(); int r = bp_parse(body, clen), ss = r >= 0 ? bp_get(r, "streams") : -1;
+				char tg[24] = "TD"; char *q = tg + 2;
+				if (ss >= 0) for (int k = 0; k < bp_nodes[ss].n && k < 3; k++) { *q++ = ':'; q = u64dec(q, (uint64_t)bp_int_of(bp_get(bp_item(ss, k), "type"), 0)); }
+				log_tag(tg);
+				if (ss >= 0) for (int k = 0; k < bp_nodes[ss].n; k++) {   /* forget a torn-down audio stream */
+					int64_t ty = bp_int_of(bp_get(bp_item(ss, k), "type"), 0);
+					if (ty == 100 || ty == 101) aud[ty == 100 ? 0 : 1].keyed = 0;
+				}
+			}
 			else { n_other++; log_tag(method); }
 		}
 		if (!answered) respond_t(c, proto, cseq, "", 0, 0);
@@ -1924,6 +1944,7 @@ static void status(void)
 		if (!aud[0].keyed && !aud[1].keyed) { p = str_cat(p, "audio: no SETUP ("); p = str_u(p, n_audio_setup); p = str_cat(p, ")"); }
 		p = str_cat(p, " out "); p = str_u(p, audio_stats.frames / 48000); p = str_cat(p, "s under "); p = str_u(p, audio_stats.underruns);
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
+		{ int k = req_log_n > 28 ? req_log_n - 28 : 0; p = str_cat(p, "  "); p = str_cat(p, req_log + k); }
 		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
 		gfx_text(16, 40, s, &font16x32, 1, 0xFF40FF60);
 		dcache_flush();
@@ -2222,7 +2243,7 @@ void carplay_poll(void)
 			n_sessions_ended++;
 		}
 	}
-	if (carplay_debug && millis() - shown >= 300) { shown = millis(); status(); }
+	if ((carplay_debug > 1 || (carplay_debug && video_on)) && millis() - shown >= 300) { shown = millis(); status(); }
 }
 
 #ifdef MACTEST

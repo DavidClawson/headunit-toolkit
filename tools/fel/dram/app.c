@@ -332,6 +332,11 @@ int main(void)
 					if (e.type != EV_KEY) continue;
 					if (e.key == MCU_KEY_CW || e.key == MCU_KEY_CCW) sound_step(e.key == MCU_KEY_CW ? 1 : -1);   /* unmutes too */
 					else if (e.key == MCU_KEY_KNOB) { snd_muted = !snd_muted; sound_apply(); }
+					else if (e.key == MCU_KEY_PHONE) {      /* diagnostics strip on/off */
+						carplay_debug = !carplay_debug;
+						if (!carplay_debug) { gfx_target(display_fb()); gfx_fill(0, 0, GW, 76, 0); dcache_flush(); }
+						continue;
+					}
 					else continue;
 					cfg.vol = snd_vol; cfg.muted = snd_muted;
 					cp_volume_overlay(1);

@@ -45,7 +45,7 @@ int main(void)
 	dcache_enable();                                     /* pairing maths and the video rotate (13x); USB is PIO, DMA readers get flushes */
 	__asm__ volatile("csrw mtvec, %0" :: "r"(cp_trap_entry));
 	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* keep the boot ROM's USB handler out */
-	carplay_debug = 1;
+	carplay_debug = 2;
 #ifdef MACTEST
 	carplay_mactest();
 #else
