@@ -167,8 +167,10 @@ the roadmap in [feature-ideas.md](feature-ideas.md).
   rails (dcdc1-5, aldo2/3) — relevant for power sequencing in any u-boot port.
   (`[pmu1_regu]`'s "axp28_*" names are stale template text.)
 - **Audio:** `sys_config` marks audio `used=0`, but the DTB enables the SoC
-  **internal codec** (`codec@0x05096000`) plus an **AC108 quad-mic ADC** on I²S
-  (the hands-free mic array); the external **speaker amp enable is PH9**
+  **internal codec** (`codec@0x05096000`). An AC108 quad-mic ADC node exists but is
+  template text for another chip: it's disabled, its pins don't exist on the F133, and
+  nothing answers at its I²C address. **The mic is on the F133 codec's MIC3 → ADC3**
+  (bench, 2026-11-28; see the devlog); the external **speaker amp enable is PH9**
   (active-high). Two analog audio-processor driver classes ship (`CAudioPT2312`,
   `CAudioBD3702`) and there's a hardware-DSP path that flashes `best1400_eq.bin`
   coefficients. A full **10-band graphic EQ** (30 Hz–16 kHz, presets
