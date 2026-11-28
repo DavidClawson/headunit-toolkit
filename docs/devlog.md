@@ -1203,3 +1203,21 @@ Two things the first try taught us:
 - **A tone played at power-up is lost.** The headphone driver's 1.2 s anti-pop ramp swallows it.
 
 **Level at the iMic is low, as it was for radio and Bluetooth.** Expect to need the Mac's input gain up; it isn't a CarPlay issue.
+
+## 2026-11-28: CarPlay in the main firmware, booting from flash
+
+`carplaytest.c` became a module (`carplay.c`/`carplay.h`: `carplay_init`, `carplay_poll`, `carplay_state`), and `app.c` runs it in its main loop. `carplaytest.c` is now a thin FEL wrapper that keeps the diagnostic screen.
+
+**Bench, booted from NOR (stage two `app2.s2`, 172,604 bytes at `0xD20000`):**
+- Our home screen comes up with the radio; plugging in the iPhone brings CarPlay within a few seconds.
+- The knob is volume, with a translucent overlay.
+- The knob push (MCU key `0x02`) mutes; home (`0x09`) toggles the stats strip.
+- Unplugging returns to the radio at once.
+- Replugging brings CarPlay straight back.
+
+**Lessons:**
+- **Interrupts off at start.** Under FEL the boot ROM's USB interrupt handler took USB0 from the app once CarPlay used it (radio kept playing, white screen).
+- **Cold USB0.** USB0 needs its own clocks when booted from NOR: CCU `0xA70` bits 31/30, `0xA8C` bits 8/24, PHY `0x410`/`0x420`. That set-up worked the first time.
+- **Frames only on change.** The phone sends screen frames only when the screen changes. A 3 s no-frame timeout flipped a still home screen back to the radio every ~10 s. The video now lasts as long as the screen TCP connection.
+- **Unplug.** It's detected from the USB SOF frame counter (`USB0 + 0x54`) stopping for 500 ms, used only once it has been seen ticking. 30 s of silence is the fallback.
+- **Keys.** The knob push is `0x02` on this unit, not `0x01`. The phone key sends nothing while CarPlay is up (to look at).
