@@ -14,8 +14,9 @@
 #include "fw.h"
 #include "settings.h"
 #include "settings_ui.h"
+#include "carplay.h"
 
-enum { S_LED0 = 1, S_LED8 = S_LED0 + 6, S_BRDN, S_BRUP, S_STOCK, S_FREEZE, S_CLICKS, S_END };
+enum { S_LED0 = 1, S_LED8 = S_LED0 + 6, S_BRDN, S_BRUP, S_STOCK, S_FREEZE, S_CLICKS, S_CPSTATS, S_END };
 #define BTN 0x2b3a5c
 
 /* solid colours only: "cycle" and "off" didn't behave reliably on the bench (2026-11-27) */
@@ -30,6 +31,7 @@ static void rect(int id, int *x, int *y, int *w, int *h)
 	*h = 80; *y = 360;
 	if (id == S_BRDN) { *x = 60;  *w = 140; return; }
 	if (id == S_BRUP) { *x = 760; *w = 140; return; }
+	if (id == S_CPSTATS) { *x = 940; *w = 300; return; }
 	*y = 520; *w = 340;
 	*x = id == S_STOCK ? 60 : id == S_FREEZE ? 430 : 800;
 }
@@ -69,6 +71,7 @@ void settings_ui_draw(int pressed)
 	gfx_text(60, 326, "Screen brightness   (knob turns it too)", &font16x32, 1, 0xc8d4ec);
 	button(S_BRDN, "-", pressed == S_BRDN, BTN);
 	button(S_BRUP, "+", pressed == S_BRUP, BTN);
+	button(S_CPSTATS, carplay_debug ? "CarPlay stats: on" : "CarPlay stats: off", pressed == S_CPSTATS, carplay_debug ? 0x2f6b3a : BTN);
 	for (int i = 0; i < 10; i++)
 		gfx_rrect(222 + i * 53, 374, 44, 52, 8, i < bright() ? 0xffd43b : 0x2a3f6a);
 
@@ -107,6 +110,7 @@ int settings_ui_press(int id)
 		confirm_until = millis() + 3000;
 	}
 	if (id == S_CLICKS) cfg.no_clicks = !cfg.no_clicks;
+	if (id == S_CPSTATS) carplay_debug = !carplay_debug;   /* the strip over the CarPlay video; not saved */
 	if (id == S_FREEZE) {
 		logf("app: freeze test\n");
 		if (fw_booted()) for (;;) ;

@@ -101,6 +101,7 @@ static void draw(void)
 	}
 	if (bt.call) call_ui_draw(st.pressed);
 	const char *note = carplay_state() == CP_CONNECTING ? "iPhone: starting CarPlay..." : st.page == 0 ? radio_note() : 0;
+	if (!note && carplay_state() == CP_HIDDEN && st.page < 0) note = "CarPlay: press home to return";
 	if (now_ms() < st.banner_until || note) {
 		gfx_rrect(340, 160, 600, 90, 30, 0x2b8a3e);
 		const char *b = note ? note : "Phone key";
@@ -173,6 +174,10 @@ static int handle(const event *e)
 		else if (e->key == MCU_KEY_KNOB && st.page == 0) return radio_knob_push();   /* Back button leaves */
 		else if (e->key == MCU_KEY_KNOB) { st.page = home ? st.focus : -1; open_page(); }
 		else if (e->key == MCU_KEY_PHONE) st.banner_until = now_ms() + 2000;
+		else if (e->key == MCU_KEY_HOME) {
+			if (carplay_state() == CP_HIDDEN) carplay_show(1);   /* back to CarPlay */
+			else st.page = -1;
+		}
 		return 1;
 	case EV_TOUCH_DOWN:
 	case EV_TOUCH_MOVE: {
@@ -316,8 +321,11 @@ int main(void)
 			int cps = carplay_state();
 			if (cps != cp_prev) {
 				logf("app: carplay %d -> %d\n", cp_prev, cps);
-				if (cps == CP_VIDEO) { input_touch_pause(1); in_before = snd_input; sound_input(SOUND_IN_F133); }
-				if (cp_prev == CP_VIDEO) { input_touch_pause(0); sound_input(in_before); }
+				int was_cp = cp_prev == CP_VIDEO || cp_prev == CP_HIDDEN, is_cp = cps == CP_VIDEO || cps == CP_HIDDEN;
+				if (cps == CP_VIDEO) { input_touch_pause(1); if (!was_cp) in_before = snd_input; sound_input(SOUND_IN_F133); }
+				if (cp_prev == CP_VIDEO) input_touch_pause(0);
+				if (cps == CP_HIDDEN) { st.page = -1; st.pressed = -1; }   /* home: our home screen */
+				if (was_cp && !is_cp) sound_input(in_before);   /* the phone went: back to what played before */
 				cp_prev = cps;
 				dirty = 1;
 			}
@@ -339,10 +347,9 @@ int main(void)
 						last_push = millis();
 						snd_muted = !snd_muted; sound_apply();
 					}
-					else if (e.key == MCU_KEY_HOME || e.key == MCU_KEY_PHONE) {   /* diagnostics strip on/off (for now) */
-						carplay_debug = !carplay_debug;
-						if (!carplay_debug) { gfx_target(display_fb()); gfx_fill(0, 0, GW, 76, 0); dcache_flush(); }
-						continue;
+					else if (e.key == MCU_KEY_HOME) {      /* our screens in front; CarPlay keeps running */
+						carplay_show(0);
+						break;
 					}
 					else { cp_key_seen = e.key; cp_volume_overlay(1); cp_key_seen = -1; continue; }   /* unknown: show its code */
 					cfg.vol = snd_vol; cfg.muted = snd_muted;
@@ -360,6 +367,7 @@ int main(void)
 				logf("  %5u ms  type %u key %02x  %d,%d\n", e.ms, e.type, e.key, e.x, e.y);
 				logged++;
 			}
+			if (e.type == EV_KEY && e.key == MCU_KEY_MUTE) e.key = MCU_KEY_KNOB;   /* this unit's knob push (2026-11-28) */
 			if (e.type != EV_TOUCH_MOVE) describe(&e);
 			dirty |= handle(&e);
 		}

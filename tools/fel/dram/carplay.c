@@ -1495,6 +1495,7 @@ static void sps_size(const uint8_t *s, int n)
 /* decode and show: h264dec on the VE, then the 90-degree NV12 turn into one of two buffers for the VI layer */
 static h264dec HD;
 static int hd_ready, video_on, vid_back;
+static int vid_have, vid_slot = -1, cp_hidden;   /* a frame decoded this session; its slot; our UI in front */
 static uint32_t vid_frames, vid_errs, vid_dec_us, vid_rot_us, vid_t0, vid_last_err, vid_last_ms, vid_stops;
 static void video_nal(const uint8_t *nal, int len)
 {
@@ -1512,6 +1513,8 @@ static void video_frame_done(void)
 	if (!hd_ready) return;
 	int sl = h264dec_finish(&HD);
 	if (sl < 0) return;
+	vid_slot = sl; vid_have = 1; vid_last_ms = millis();
+	if (cp_hidden) return;                               /* decoded (references stay right), not shown */
 	dcache_flush();                                      /* the VE wrote the slot */
 	uint32_t t0 = ticks();
 	uint32_t dst = vid_back ? VID_ROT1 : VID_ROT0;
@@ -2215,7 +2218,7 @@ static void host_start(void)                           /* USB0 as host with USB-
 static void session_reset(void)
 {
 	if (video_on) video_layers_down();
-	video_on = 0; hd_ready = 0; vid_back = 0;
+	video_on = 0; hd_ready = 0; vid_back = 0; vid_have = 0; vid_slot = -1; cp_hidden = 0;
 	vid_frames = vid_dec_us = vid_rot_us = vid_errs = 0;
 	for (int i = 0; i < AUDIO_STREAMS; i++) audio_stream_reset(i);
 	memset(aud, 0, sizeof aud);
@@ -2247,6 +2250,33 @@ int carplay_init(void)
 }
 
 int carplay_state(void) { return cp_state; }
+
+void carplay_show(int on)
+{
+	if (!on) {
+		if (cp_hidden || !vid_have) return;
+		cp_hidden = 1;
+		if (video_on) { video_layers_down(); video_on = 0; }
+		if (touch_down[0] || touch_down[1]) {            /* lift any finger the phone thinks is down */
+			uint8_t rep[12] = { 0 }; rep[6] = 1; hid_send(rep);
+			touch_down[0] = touch_down[1] = 0;
+		}
+		cp_state = CP_HIDDEN;
+		return;
+	}
+	if (!cp_hidden) return;
+	cp_hidden = 0;
+	if (vid_have && vid_slot >= 0) {                     /* the latest decoded frame, at once */
+		uint32_t dst = vid_back ? VID_ROT1 : VID_ROT0;
+		dcache_flush();
+		nv12_rotate((const uint8_t *)(uintptr_t)HD.slot_luma[vid_slot], (const uint8_t *)(uintptr_t)HD.slot_chroma[vid_slot],
+		            (uint8_t *)(uintptr_t)dst, (uint8_t *)(uintptr_t)(dst + VID_PW * VID_PH));
+		dcache_flush();
+		gfx_target(display_fb()); gfx_clear(0); dcache_flush();
+		video_layers_up(dst); video_on = 1; vid_back ^= 1;
+		cp_state = CP_VIDEO;
+	}
+}
 
 /* one line for a host UI's status bar */
 const char *carplay_line(void)
@@ -2316,11 +2346,12 @@ void carplay_poll(void)
 		}
 		/* the phone sends frames only when its screen changes, so silence isn't an end: the video goes
 		   when the screen connection does (or the phone does, below) */
-		if (video_on && cn[C_SCR].state != 2 && millis() - vid_last_ms > 1000) {
-			video_layers_down(); video_on = 0; vid_stops++;
+		if (vid_have && cn[C_SCR].state != 2 && millis() - vid_last_ms > 1000) {
+			if (video_on) video_layers_down();
+			video_on = 0; vid_have = 0; vid_slot = -1; vid_stops++;
 			vid_frames = vid_dec_us = vid_rot_us = 0;
 		}
-		cp_state = video_on ? CP_VIDEO : CP_CONNECTING;
+		cp_state = !vid_have ? CP_CONNECTING : cp_hidden ? CP_HIDDEN : video_on ? CP_VIDEO : CP_CONNECTING;
 		/* gone: the phone's SOF ticks stop (unplugged) for 500 ms once it had found us; or nothing from
 		   it for 30 s; or it never found us at all */
 		static uint16_t last_frame; static uint32_t frame_ms; static int frame_ticks;
