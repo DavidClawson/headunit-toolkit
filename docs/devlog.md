@@ -1195,3 +1195,11 @@ The live UI updates (track changes, maps), with 0 decode errors.
 **Touch is next.** The HID device is already declared in `/info`.
 
 **Later the same day: the speed fix ran at 25 fps (992 frames, 0 errors), and touch works.** The GT911's points become our 2-finger HID report. Each report goes to the phone as `POST /command {type: hidSendReport, uuid, hidReport}` on the encrypted event channel, polled every 8 ms. On the bench, taps, drags and pinch all land correctly with no coordinate correction. The panel's touch coordinates map straight onto the 1280×720 CarPlay screen. Next: audio.
+
+**Audio works.** The phone takes our PCM-only offer (48 kHz 16-bit stereo, format `0x8000`) for main audio. RTP over UDP decrypts with no failures; the samples are big-endian. They go into per-stream FIFOs in `audio.c`, then through the F133 codec and BD3702 input 0 to the rear RCA. On the bench, music plays through the iMic, and track skipping and scrubbing respond normally.
+
+Two things the first try taught us:
+- **The phone sends about 330 ms ahead.** That filled the 341 ms FIFO and dropped audio. The FIFO is now 1.37 s and sits steady at about 330 ms.
+- **A tone played at power-up is lost.** The headphone driver's 1.2 s anti-pop ramp swallows it.
+
+**Level at the iMic is low, as it was for radio and Bluetooth.** Expect to need the Mac's input gain up; it isn't a CarPlay issue.
