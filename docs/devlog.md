@@ -1221,3 +1221,74 @@ Two things the first try taught us:
 - **Frames only on change.** The phone sends screen frames only when the screen changes. A 3 s no-frame timeout flipped a still home screen back to the radio every ~10 s. The video now lasts as long as the screen TCP connection.
 - **Unplug.** It's detected from the USB SOF frame counter (`USB0 + 0x54`) stopping for 500 ms, used only once it has been seen ticking. 30 s of silence is the fallback.
 - **Keys.** The knob push is `0x02` on this unit, not `0x01`. The phone key sends nothing while CarPlay is up (to look at).
+
+## 2026-11-28 (afternoon): steady CarPlay audio, home button, the microphone found
+
+**Research:** three agents ran at once, reading only files and stock dumps; nothing touched the hardware.
+
+**Audio dropout fixed (likely cause).** The phone polls `/feedback` about every 2 s; we answered with a bare 200. Both reference receivers instead answer with, for each audio stream:
+- `type`, `sampleRate`;
+- `streamConnectionID`;
+- `timestamp`: NTP time on the phone's clock;
+- `timestampRawNs`;
+- `sampleTime`: the first RTP timestamp plus (time since the first packet − `audioLatencyMs`) × 48 kHz.
+
+They also send their own 210 timing requests to the phone's `timingPort` (from SETUP #1) every second, and steer an NTP clock with the 211 replies: a step above 128 ms, else 1/8 of the offset. We now do both.
+
+On the bench:
+- `sync 105/105`, feedback answered every ~2 s;
+- music steady over a long run;
+- the phone now sends just in time: about 65 ms ahead, down from 330–460 ms.
+
+Audio gaps over 1 s now log `A0gap`/`A0back` on the strip.
+
+**Home button.** `carplay_show(0)` puts our screens in front (`CP_HIDDEN`) while CarPlay keeps running behind them:
+- The session stays up and video keeps decoding, so reference frames stay right. Only the rotate and show are skipped.
+- `carplay_show(1)` turns the latest decoded frame and brings the VI layer straight back, with no keyframe request needed.
+- The "Media" placeholder tile is now **CarPlay**.
+- Home from a page goes to our home screen; home on the home screen goes back to CarPlay.
+- The stats strip moved to Settings ("CarPlay stats").
+
+**Audio behind our UI.** Playing CarPlay audio behind our UI chopped:
+- First cause: a full redraw every 500 ms for an unchanged status line. Fixed.
+- Then a 60 ms start cushion was too thin for redraws, so it went to 200 ms. Still choppy at times.
+- So for now our screens are **silent** while CarPlay waits: its packets are dropped and the streams restart on return. The phone doesn't know, so a track keeps running silently.
+
+The real cause is still open: probably the main loop not reading USB during redraws and `display_flip`'s vsync wait.
+
+**Keys on this unit (bench):**
+
+| Key | Code |
+|---|---|
+| knob push | `0x02` (2026-11-26 notes had `0x01`) |
+| home | `0x09` |
+| phone | nothing while CarPlay is up |
+
+`0x02` now works as the knob in our UI too.
+
+**Microphone: found on the F133 codec, MIC3 → ADC3** (`micprobe.c`):
+- Stock's kernel `audio_rec_control` mode 3 sets MIC3 on, gain 21, ADC3 on, at 16 kHz.
+- Settings for our test: ADC3_REG `0x308`: bit 31 ADC3 on, bit 30 preamp, bit 28 single-ended, gain bits 12:8. MICBIAS `0x318`: bit 7.
+
+| Input | Quiet | Talking |
+|---|---|---|
+| MIC3, single-ended, gain 21, bias on | 127 | 1,515 (×12, with a fan running) |
+| MIC1 | 453 | 449 |
+| MIC2 | 15 | 14 |
+
+- Differential mode and bias-off were weak.
+- Bluetooth hands-free calls use the WB020's own mic, so that path never involves us.
+- The "AC108" in `hardware.md` doesn't exist on this board: its DTB node is disabled, and nothing answers at its I2C address.
+
+**Wireless CarPlay, feasibility:**
+- The Wi-Fi chip is an **iComm SSV6x5x** (SSV6006 family, SoftMAC) on SDIO MMC1. Its driver and ~146 KB of chip firmware are inside the stock kernel. It is not Realtek.
+- Stock runs the access point itself: a hostapd-style WPA2 authenticator, and DHCP on 192.168.25.1.
+- The Bluetooth iAP2 path uses the WB020's AT commands:
+  - the phone's iAP2 UUID arrives as `UU`;
+  - `AT#SP` opens RFCOMM;
+  - data comes in as hex `SI` and goes out with `AT#SG`.
+- Estimate:
+  - Bluetooth iAP2 and SDIO: small;
+  - chip bring-up and an access point on a SoftMAC chip: big;
+  - roughly 3–5 months in all.
+- First step: read the SDIO CCCR/CIS and the chip's marking.
