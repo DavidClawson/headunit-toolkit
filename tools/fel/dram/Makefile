@@ -44,3 +44,5 @@ h264test.elf: h264test.c h264.c ve.c h264.h ve.h vdec_vectors.h $(COMMON) lib.h 
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264.c ve.c $<
 h264seqtest.elf: h264seqtest.c h264dec.c h264.c ve.c h264dec.h h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264dec.c h264.c ve.c $<
+videotest.elf: videotest.c h264dec.c h264.c ve.c h264dec.h h264.h ve.h vdec_vectors.h $(COMMON) lib.h display.h gfx.h dram.ld
+	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) h264dec.c h264.c ve.c $<
