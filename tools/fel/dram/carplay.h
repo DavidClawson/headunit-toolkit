@@ -9,6 +9,7 @@ enum { CP_WAITING = 0, CP_CONNECTING = 1, CP_VIDEO = 2 };
 int  carplay_init(void);   /* MFi chip, touch, pairing key, USB0 as host with 5 V on; 0 ok */
 void carplay_poll(void);   /* run often; the longest single step is ~2 s (USB reconnect) */
 int  carplay_state(void);  /* CP_* */
+const char *carplay_line(void);   /* a one-line summary for a status bar */
 extern int carplay_debug;  /* 1: draw the full diagnostic screen / video strip (carplaytest) */
 #ifdef MACTEST
 void carplay_mactest(void);   /* Mac-on-the-cable self-test; doesn't return */

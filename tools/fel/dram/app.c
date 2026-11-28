@@ -45,7 +45,7 @@ static struct {
 	uint32_t banner_until;
 	uint32_t hold_t0;    /* finger down on the status bar since (ms), 0 = no */
 	int hold_left;       /* seconds left on the countdown shown */
-	char status[96];
+	char status[200];
 	uint32_t press_ms;   /* when the current press started */
 	int hold_fired;      /* the current press already counted as a hold */
 } st = { -1, 0, -1, 0, 0, 0, "", 0, 0 };
@@ -289,6 +289,13 @@ int main(void)
 				if (cps == CP_VIDEO) { input_touch_pause(1); in_before = snd_input; sound_input(SOUND_IN_F133); }
 				if (cp_prev == CP_VIDEO) { input_touch_pause(0); sound_input(in_before); }
 				cp_prev = cps;
+				dirty = 1;
+			}
+			static uint32_t cp_shown;
+			if (cps != CP_VIDEO && millis() - cp_shown > 500) {   /* diagnostic line in the status bar */
+				cp_shown = millis();
+				const char *l = carplay_line();
+				int k = 0; while (l[k] && k < (int)sizeof st.status - 1) { st.status[k] = l[k]; k++; } st.status[k] = 0;
 				dirty = 1;
 			}
 			if (cps == CP_VIDEO) {

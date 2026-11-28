@@ -2145,6 +2145,21 @@ int carplay_init(void)
 
 int carplay_state(void) { return cp_state; }
 
+/* one line for a host UI's status bar */
+const char *carplay_line(void)
+{
+	static char s[160];
+	char *p = str_cat(s, "CarPlay: ");
+	p = str_cat(p, phase ? (g_config ? (video_on ? "video" : "session") : "gadget, waiting for the phone") : "host, waiting");
+	p = str_cat(p, " | usb devctl "); p = hexn(p, rd8(DEVCTL), 2);
+	p = str_cat(p, " conn "); p = str_u(p, n_conn);
+	p = str_cat(p, " | "); p = str_cat(p, st_line);
+	if (sw_line[0]) { p = str_cat(p, " | "); p = str_cat(p, sw_line); }
+	p = str_cat(p, " | mfi "); p = str_cat(p, mfi_err ? "ERR" : "ok");
+	p = str_cat(p, " | ended "); p = str_u(p, n_sessions_ended);
+	return s;
+}
+
 void carplay_poll(void)
 {
 	if (phase == 0) {                                    /* host: wait for the phone */
@@ -2184,7 +2199,9 @@ void carplay_poll(void)
 			wr8(POWER, 0x20 | 0x40);                     /* HS enabled, soft-connect */
 			since = millis();
 		}
-		if (video_on && millis() - vid_last_ms > 3000) {  /* the screen stream stopped */
+		/* the phone sends frames only when its screen changes, so silence isn't an end: the video goes
+		   when the screen connection does (or the phone does, below) */
+		if (video_on && cn[C_SCR].state != 2 && millis() - vid_last_ms > 1000) {
 			video_layers_down(); video_on = 0; vid_stops++;
 			vid_frames = vid_dec_us = vid_rot_us = 0;
 		}
