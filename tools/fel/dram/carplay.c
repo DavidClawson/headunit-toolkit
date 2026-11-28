@@ -975,7 +975,9 @@ static void log_tag(const char *t)                  /* rolling: the oldest tags 
 	while (req_log_n && req_log_n + tl + 2 > (int)sizeof req_log) {
 		int k = 0; while (k < req_log_n && req_log[k] != ' ') k++;
 		if (k < req_log_n) k++;
-		mmove((uint8_t *)req_log, (uint8_t *)req_log + k, req_log_n - k); req_log_n -= k; req_log[req_log_n] = 0;
+		mmove((uint8_t *)req_log, (uint8_t *)req_log + k, req_log_n - k); req_log_n -= k;
+		if (req_log_n < 0 || req_log_n >= (int)sizeof req_log) req_log_n = 0;
+		req_log[req_log_n] = 0;
 	}
 	if (req_log_n && req_log_n < (int)sizeof req_log - 1) req_log[req_log_n++] = ' ';
 	while (*t && req_log_n < (int)sizeof req_log - 1) req_log[req_log_n++] = *t++;
