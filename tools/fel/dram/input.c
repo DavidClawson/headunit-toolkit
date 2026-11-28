@@ -8,7 +8,7 @@
 #define QN 32
 static event q[QN];
 static unsigned qh, qt;
-static int touch_ok, down;
+static int touch_ok, down, touch_paused;
 static uint16_t xmax, ymax;
 static int16_t lx, ly;
 static uint32_t t_start;
@@ -38,7 +38,7 @@ static void poll_sources(void)
 		int k = mcu_key(&f);
 		if (k >= 0) push(EV_KEY, (uint8_t)k, 0, 0);
 	}
-	if (!touch_ok) return;
+	if (!touch_ok || touch_paused) return;
 	touch_pt p[1];
 	int n = gt911_poll(p, 1);
 	if (n < 0) return;                               /* no new frame (or a bus error) */
@@ -54,6 +54,8 @@ static void poll_sources(void)
 }
 
 uint32_t input_t0(void) { return t_start; }
+
+void input_touch_pause(int on) { touch_paused = on; if (on && down) { down = 0; push(EV_TOUCH_UP, 0, lx, ly); } }
 
 int input_next(event *e)
 {

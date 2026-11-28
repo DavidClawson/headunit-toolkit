@@ -11,6 +11,8 @@
  *   hold the status bar 3 s: reboot into stock firmware once (fw.c)
  *   Settings page: see settings_ui.c (button colour, brightness, reboot to
  *   stock, and the watchdog freeze test)
+ *   iPhone on USB-A: CarPlay (carplay.c) takes the screen, touch and the F133 audio;
+ *   the knob is volume. Unplug it and the last page comes back.
  *
  * Under FEL it runs 60 s and returns:   felrun.py dram/app.bin --timeout 120
  * As boot firmware (mkfw.py app.bin -> NOR 0x120000) it runs forever.
@@ -30,6 +32,7 @@
 #include "settings_ui.h"
 #include "audio.h"
 #include "tuner.h"
+#include "carplay.h"
 
 #ifndef SECONDS
 #define SECONDS 60
@@ -97,7 +100,7 @@ static void draw(void)
 		}
 	}
 	if (bt.call) call_ui_draw(st.pressed);
-	const char *note = st.page == 0 ? radio_note() : 0;
+	const char *note = carplay_state() == CP_CONNECTING ? "iPhone: starting CarPlay..." : st.page == 0 ? radio_note() : 0;
 	if (now_ms() < st.banner_until || note) {
 		gfx_rrect(340, 160, 600, 90, 30, 0x2b8a3e);
 		const char *b = note ? note : "Phone key";
@@ -229,12 +232,13 @@ int main(void)
 	mcu_key_led(cfg.led);
 	bt_init();
 	if (audio_init()) logf("app: audio init failed\n");
+	int cpi = carplay_init();                          /* USB-A waits for an iPhone */
 	/* resume the last source, on its page (Back goes home) */
 	st.page = st.focus = cfg.source == SRC_BT ? 1 : 0;
 	open_page();
 	fw_boot_ok();                                      /* up: the selector's watchdog can stand down */
 	str_cat(st.status, ti ? "touch not answering; keys only" : "ready: touch a tile or turn the knob");
-	logf("app: input_init %d, %s; mhcr %x -> %x\n", ti, nor ? "booted from NOR" : "under FEL", mhcr0, mhcr());
+	logf("app: input_init %d, carplay_init %d, %s; mhcr %x -> %x\n", ti, cpi, nor ? "booted from NOR" : "under FEL", mhcr0, mhcr());
 
 	uint32_t back = display_fb() == FB0 ? FB1 : FB0;
 	int dirty = 1, banner = 0;
@@ -247,6 +251,27 @@ int main(void)
 		/* touch sounds: only while the source is Bluetooth with nothing playing (the BD3702
 		   switches inputs, it doesn't mix), so the F133 can be heard instead */
 		sound_idle_f133(!cfg.no_clicks && snd_input == SOUND_IN_BT && !bt.playing && !bt.call);
+		/* CarPlay: while the phone is on screen it has the display, touch and the F133 audio;
+		   we keep the knob (volume) and everything in the background */
+		{
+			static int cp_prev = CP_WAITING; static uint8_t in_before;
+			carplay_poll();
+			int cps = carplay_state();
+			if (cps != cp_prev) {
+				logf("app: carplay %d -> %d\n", cp_prev, cps);
+				if (cps == CP_VIDEO) { input_touch_pause(1); in_before = snd_input; sound_input(SOUND_IN_F133); }
+				if (cp_prev == CP_VIDEO) { input_touch_pause(0); sound_input(in_before); }
+				cp_prev = cps;
+				dirty = 1;
+			}
+			if (cps == CP_VIDEO) {
+				event e;
+				while (input_next(&e))
+					if (e.type == EV_KEY && (e.key == MCU_KEY_CW || e.key == MCU_KEY_CCW)) { sound_step(e.key == MCU_KEY_CW ? 1 : -1); cfg.vol = snd_vol; }
+				radio_tick(); call_ui_tick(); bt_poll();
+				continue;
+			}
+		}
 		event e;
 		while (input_next(&e)) {
 			events++;
