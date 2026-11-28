@@ -216,9 +216,36 @@ static int handle(const event *e)
 	return 0;
 }
 
+/* a crash shows where, instead of a frozen or blank screen */
+static char *hex8(char *p, uint32_t v) { for (int i = 28; i >= 0; i -= 4) *p++ = "0123456789abcdef"[(v >> i) & 15]; *p = 0; return p; }
+void on_trap(void)
+{
+	uint64_t cause, epc, tval;
+	__asm__ volatile("csrr %0, mcause\n\tcsrr %1, mepc\n\tcsrr %2, mtval" : "=r"(cause), "=r"(epc), "=r"(tval));
+	uint32_t fb = display_fb() == FB0 ? FB1 : FB0;
+	gfx_target(fb);
+	gfx_clear(0xa00000);
+	char s[64], *p;
+	gfx_text(40, 60, "Firmware crashed", &font16x32, 3, 0xffffff);
+	p = str_cat(s, (cause >> 63) ? "interrupt " : "cause "); p = hex8(p, (uint32_t)cause);
+	gfx_text(40, 200, s, &font16x32, 2, 0xffffff);
+	p = str_cat(s, "pc    "); p = hex8(p, (uint32_t)epc);
+	gfx_text(40, 270, s, &font16x32, 2, 0xffffff);
+	p = str_cat(s, "addr  "); p = hex8(p, (uint32_t)tval);
+	gfx_text(40, 340, s, &font16x32, 2, 0xffffff);
+	logf("app: TRAP cause %x pc %x addr %x\n", (uint32_t)cause, (uint32_t)epc, (uint32_t)tval);
+	dcache_flush();
+	display_flip(fb);
+	for (;;) ;                                         /* the watchdog (booted from NOR) restarts us */
+}
+__asm__(".align 4\n app_trap_entry:\n la sp, __stack_top\n call on_trap\n 1: j 1b\n");
+extern char app_trap_entry[];
+
 int main(void)
 {
 	log_reset();
+	__asm__ volatile("csrw mtvec, %0" :: "r"(app_trap_entry));
+	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* no interrupts: under FEL the boot ROM's USB handler would take USB0 from CarPlay */
 	int nor = fw_init();
 	uint32_t mhcr0 = mhcr();
 	dcache_enable();                                   /* every flip flushes; audio DMA flushes too */
