@@ -13,5 +13,6 @@
 
 void video_layers_up(uint32_t first);   /* VI layer on (showing first), UI layer to ARGB */
 void video_show(uint32_t buf);          /* latched at the next frame */
+void video_layers_down(void);           /* VI layer off, UI layer back to XRGB on its own */
 /* landscape NV12 (VID_W x VID_H) -> portrait NV12 (VID_PW x VID_PH): screen (sx, sy) = buffer (719 - sy, sx) */
 void nv12_rotate(const uint8_t *src_y, const uint8_t *src_uv, uint8_t *dst_y, uint8_t *dst_uv);

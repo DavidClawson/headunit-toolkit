@@ -1173,3 +1173,23 @@ Two 24-frame x264 clips decode with every frame matching ffmpeg:
 The one bug was the weighted-prediction table layout in the VE's SRAM. It is all luma entries, then all chroma, not interleaved per reference. It was found by dumping decoded frames over FEL and diffing them against ffmpeg on the Mac.
 
 **Next:** the display engine's video layer, so frames reach the panel without the 63 ms CPU colour conversion.
+
+## 2026-11-28: CarPlay on the screen
+
+The iPhone's CarPlay UI is on the head unit's panel, all on our own firmware. The chain:
+
+1. USB role switch;
+2. iAP2 and MFi authentication;
+3. NCM networking;
+4. pairing and encryption;
+5. the RTSP session;
+6. decrypting the H.264 screen stream;
+7. decoding it on the Cedar VE (`h264dec.c`);
+8. rotating it 90° on the CPU;
+9. showing it on the DE2 video layer (`video.c`, with the hardware CSC), under our translucent ARGB status strip.
+
+The live UI updates (track changes, maps), with 0 decode errors.
+
+**First run: about 3 fps.** The iPhone `main()` never turned on the D-cache (only the Mac self-test one did), so the rotate took 227 ms instead of 17 ms. The fix turns the cache on, redraws the status strip in place instead of full redraws with a flip, and adds a 3 s no-frames timeout that drops back to the status screen (unplugging used to freeze the last frame).
+
+**Touch is next.** The HID device is already declared in `/info`.

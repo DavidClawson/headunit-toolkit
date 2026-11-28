@@ -81,6 +81,16 @@ void video_layers_up(uint32_t first)
 	video_show(first);
 }
 
+void video_layers_down(void)
+{
+	wr32(VI_CH + 0x00, 0);                           /* VI layer off */
+	wr32(VSU0, 0);
+	wr32(UI_CH + 0x00, (0xffu << 24) | (4u << 8) | (2u << 1) | 1u);   /* XRGB8888 again, as display.c sets it */
+	wr32(BLD + 0x80, 1u);                            /* pipe 0 = channel 1 (UI) only */
+	wr32(BLD + 0x00, (1u << 8) | 1u);
+	wr32(MIXER + 0x8, 1);
+}
+
 /* landscape NV12 (W x H) -> portrait NV12 (PW x PH): screen (sx, sy) = buffer (719 - sy, sx) */
 void nv12_rotate(const uint8_t *sy_, const uint8_t *suv, uint8_t *dy, uint8_t *duv)
 {

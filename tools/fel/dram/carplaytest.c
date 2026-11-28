@@ -1409,7 +1409,7 @@ static void sps_size(const uint8_t *s, int n)
 /* decode and show: h264dec on the VE, then the 90-degree NV12 turn into one of two buffers for the VI layer */
 static h264dec HD;
 static int hd_ready, video_on, vid_back;
-static uint32_t vid_frames, vid_errs, vid_dec_us, vid_rot_us, vid_t0, vid_last_err;
+static uint32_t vid_frames, vid_errs, vid_dec_us, vid_rot_us, vid_t0, vid_last_err, vid_last_ms, vid_stops;
 static void video_nal(const uint8_t *nal, int len)
 {
 	if (!hd_ready) {
@@ -1433,10 +1433,14 @@ static void video_frame_done(void)
 	            (uint8_t *)(uintptr_t)dst, (uint8_t *)(uintptr_t)(dst + VID_PW * VID_PH));
 	dcache_flush();
 	vid_rot_us += (ticks() - t0) / TICKS_PER_US;
-	if (!video_on) { video_layers_up(dst); video_on = 1; vid_t0 = millis(); }
+	if (!video_on) {                                     /* UI layer fully transparent, then the video under it */
+		gfx_target(display_fb()); gfx_clear(0); dcache_flush();
+		video_layers_up(dst); video_on = 1; vid_t0 = millis();
+	}
 	else video_show(dst);
 	vid_back ^= 1;
 	vid_frames++;
+	vid_last_ms = millis();
 }
 
 static void screen_msg(uint8_t *h, uint8_t *b, int n)
@@ -1765,8 +1769,13 @@ static void status(void)
 {
 	uint32_t fb = display_fb() == FB0 ? FB1 : FB0;
 	gfx_target(fb);
-	if (video_on) {                                      /* CarPlay is on the VI layer: a translucent strip on top */
-		gfx_clear(0);
+	if (video_on && millis() - vid_last_ms > 3000) {      /* stream stopped (unplugged?): back to the status screen */
+		video_layers_down(); video_on = 0; vid_stops++;
+		vid_frames = vid_dec_us = vid_rot_us = 0;
+	}
+	if (video_on) {                                      /* CarPlay is on the VI layer: a translucent strip on top, */
+		fb = display_fb();                               /* redrawn in place (no full clear, no flip) */
+		gfx_target(fb);
 		gfx_fill(0, 0, GW, 40, 0xA0101830);
 		char s[160], *p = str_cat(s, "CarPlay video ");
 		p = str_u(p, vid_frames); p = str_cat(p, " frames  ");
@@ -1777,7 +1786,7 @@ static void status(void)
 		p = str_u(p, vid_errs); if (vid_errs) { *p++ = '/'; p = str_u(p, vid_last_err); }
 		p = str_cat(p, "  stream "); p = str_u(p, v_frames); p = str_cat(p, " bad "); p = str_u(p, v_bad);
 		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
-		display_flip(fb);
+		dcache_flush();
 		return;
 	}
 	gfx_clear(0x101820);
@@ -1993,6 +2002,7 @@ int main(void)
 	log_reset();
 	if (display_up(FB0)) logf("carplaytest: display failed\n");
 	display_brightness(10);
+	dcache_enable();                                     /* pairing maths and the video rotate (13x); USB is PIO, DMA readers get flushes */
 	__asm__ volatile("csrw mtvec, %0" :: "r"(cp_trap_entry));
 	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* keep the boot ROM's USB handler out */
 
