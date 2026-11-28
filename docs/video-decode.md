@@ -50,7 +50,7 @@ means not checked.
 | Engines | H.264 BP/MP/HP@L4.2 1080p60, H.265 MP 1080p60, MPEG-1/2/4, H.263, JPEG/MJPEG; no VP8 in cedrus's D1 variant | confirmed (F133 datasheet §2.3, `cedrus.c:620`) |
 | Open-source driver | **Linux cedrus supports `allwinner,sun20i-d1-video-engine`** (UNTILED + MPEG2 + H264 + H265, 432 MHz). Holland: "D1 contains a video engine which is supported by the Cedrus driver" and it works without power-domain management | confirmed |
 | Register layout | Same H.264 block as cedrus/libvdpau-sunxi (`+0x200`): stock writes VLD at `0x230`–`0x23C`, trigger 7 to `0x224`, SRAM port `0x2E0/0x2E4`; ISR reads `0x220/0x228` | confirmed (stock) |
-| VE generation | New-style IP: stock reads `0xF0`, and if it is 0 or `0x16670040` it reads a 64-bit ID from `0xE0:0xE4`. The D1's value is not published | partly confirmed |
+| VE generation | New-style IP: `0xF0` reads `0x16670040`, so the ID is the 64-bit `0xE0:0xE4` = **`0x1301000010210`** (stock's table: default 576 MHz) | **bench (2026-11-28)** |
 | Output format | Linear **NV12** via `0xEC = 4<<4` (cedrus "UNTILED") | confirmed (cedrus); not yet on our unit |
 | Display | DE2 mixer 0 channel 0 is a VI layer that takes linear NV12 with CSC and a scaler. **No rotation in the DE**, so the 90° turn for our portrait panel is a separate step | confirmed (Linux mixer cfg + our `display.c`) |
 
@@ -133,7 +133,9 @@ table holds the old IDs listed above plus `0x1650`, `0x1663`, `0x1673`,
 For comparison, a V851 reports `0x1302000023010` (whycan.com t_10946). That
 fits the same scheme.
 
-**The F133's value is unknown.** It is one of these IDs, most likely a
+**Bench result (2026-11-28, `vdectest.c`):** `0xF0` = `0x16670040`, `0xE0` = `0x00013010`, `0xE4` = `0x00010210`, so the ID is **`0x1301000010210`**, the table entry with default frequency 576. The rest of this paragraph was written before the bench result.
+
+**The F133's value was unknown.** It is one of these IDs, most likely a
 new-style one. Reading `0xF0`, `0xE0` and `0xE4` on the bench settles it
 (test step 1).
 
@@ -423,11 +425,22 @@ Steps, each logged:
 Then: a 2-second P-frame clip (`-g 60 -bf 0`) for the DPB, timing per frame,
 then the VI-layer path.
 
+### 4.7 Stage 1 bench results (2026-11-28, `vdectest.c`)
+
+| Check | Result |
+|---|---|
+| Clocks | `VE_CLK` 0 → `0x81000002` (PERI0_2X/3 = 400 MHz), `VE_BGR` 0 → `0x00010001`. MBUS gate bit 1 was already set (`0x00000d87`). PLL_PERI0 `0xf8216300` on, PLL_VE `0xc8002301` |
+| Reset values | `0x00` VE_MODE = `0xc0000007` (decoder off); `0x228` status = `0x00010000` after selecting H.264 |
+| ID | `0xF0` = `0x16670040` → `0xE0:0xE4` = `0x00013010:0x00010210` |
+| Register writes | `0xC8` reads back exactly. `0x23C` (VLD end) reads back with bits 0–9 set: wrote `0x42101230`, read `0x421013ff`, so the end address has 1 KiB granularity |
+| SRAM port | Writes accepted. Reading `0x2E4` returns the last word written and `0x2E0` doesn't advance on reads, so the port can't be read back this way (cedrus only writes) |
+| CPU NV12 → rotated XRGB, 1280×720 | **463 ms** D-cache off, **63 ms** on (1008 MHz). Too slow for 30 fps on its own: use the VI layer (the DE does YUV→RGB; the CPU only transposes NV12), or the VE's rotate output |
+
 ## 5. Risks and unknowns, and the cheapest way to settle each
 
 | # | Risk | Cheapest check |
 |---|---|---|
-| 1 | The F133's VE is a new-style IP (`0xE0:0xE4` ID) whose H.264 block differs from the H3 layout | Low risk: cedrus has a D1 variant, Holland reports it working, and stock writes the same offsets. Bench step 1 reads the ID; step 3 decodes |
+| 1 | The F133's VE is a new-style IP (`0xE0:0xE4` ID) whose H.264 block differs from the H3 layout | **Confirmed new-style (ID `0x1301000010210`)**; H.264 registers respond. Low risk: cedrus has a D1 variant, Holland reports it working, and stock writes the same offsets. Bench step 1 reads the ID; step 3 decodes |
 | 2 | Bus address form: CPU physical (`0x4…`) vs DRAM offset | Decode with physical first, then offset (bench step 5). Statically: trace stock's `CdcVeGetPhyOffset` implementation in `vdecoder.drv` |
 | 3 | DDR-mode bits (VE reg 0 bits 16–17) for the F133's 16-bit DDR2. Cedrus's value is marked "32-bit DRAM only" | Trace stock's helper at `0xe560cfda` with the mode stock sets on this chip (default 5 → jump table at `0xe56639bc`), or try 0–3 on the bench |
 | 4 | Rotation cost on the CPU at 30–60 fps | A CPU-only FEL benchmark of an NV12 32×32-tile transpose on a 1280×720 buffer, no VE needed. If it's too slow: ask the phone for 800×480 (risk shrinks 2.4×), or RE `SDROT_CTRL` from stock's rotate path |

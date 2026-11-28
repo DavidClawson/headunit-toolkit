@@ -1129,3 +1129,16 @@ With `docs/carplay-session.md` implemented, the whole session runs:
 All of this is tested on the Mac with a real x264 stream (`tools/fel/dram/test/session_check.py`).
 
 **Next:** decode the H.264 on the Cedar VE (`docs/video-decode.md`) and show it on the panel, then touch, then audio.
+
+## 2026-11-28: the video engine answers
+
+**Stage 1 of hardware H.264 decoding** (`tools/fel/dram/vdectest.c`, see `docs/video-decode.md` §4.7).
+
+**Video engine bring-up:**
+- **Clocks:** the engine is clocked at 400 MHz (PLL_PERI0_2X / 3) and out of reset.
+- **ID:** it is the new-style IP. `0xF0` reads `0x16670040`, so the real ID is in `0xE0:0xE4`: **`0x1301000010210`**.
+- **Registers:** the H.264 block's registers take writes.
+
+**Converting and rotating on the CPU is too slow for video:**
+- It takes 63 ms per 1280×720 frame even with the D-cache on, which is fine for a still frame but not for 30 fps.
+- The real path is the display engine's video layer, where the hardware does the colour conversion.
