@@ -333,8 +333,10 @@ int main(void)
 			if (cps != CP_VIDEO && millis() - cp_shown > 500) {   /* diagnostic line in the status bar */
 				cp_shown = millis();
 				const char *l = carplay_line();
-				int k = 0; while (l[k] && k < (int)sizeof st.status - 1) { st.status[k] = l[k]; k++; } st.status[k] = 0;
-				dirty = 1;
+				int k = 0, diff = 0;
+				while (l[k] && k < (int)sizeof st.status - 1) { diff |= st.status[k] != l[k]; st.status[k] = l[k]; k++; }
+				diff |= st.status[k] != 0; st.status[k] = 0;
+				if (diff) dirty = 1;                     /* a full redraw only when the line changed */
 			}
 			if (cps == CP_VIDEO) {
 				event e;
