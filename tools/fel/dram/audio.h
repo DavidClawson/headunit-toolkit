@@ -20,7 +20,7 @@ void audio_pcm_params(int ch, int vol, int sep);
 void audio_pcm_stop(int ch);
 int  audio_pcm_playing(int ch);
 
-/* Streamed 16-bit audio at 48 kHz (CarPlay main and alt audio): one FIFO per stream (~340 ms),
+/* Streamed 16-bit audio at 48 kHz (CarPlay main and alt audio): one FIFO per stream (~1.4 s),
    mixed into the output. A stream starts playing once 60 ms is queued and pauses again when it
    runs dry, so network jitter becomes a short gap rather than crackle. */
 #define AUDIO_STREAMS 2

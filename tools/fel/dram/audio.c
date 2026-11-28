@@ -136,7 +136,7 @@ void audio_pcm_params(int ch, int vol, int sep) { if (ch >= 0 && ch < AUDIO_PCM_
 void audio_pcm_stop(int ch) { if (ch >= 0 && ch < AUDIO_PCM_VOICES) pcm[ch].len = 0; }
 int audio_pcm_playing(int ch) { return ch >= 0 && ch < AUDIO_PCM_VOICES && pcm[ch].len; }
 
-#define SQ 16384u                               /* frames per stream FIFO (341 ms) */
+#define SQ 65536u                               /* frames per stream FIFO (1.37 s): the phone sends ahead */
 #define SQ_START (48u * 60u)                    /* queued before a stream starts (60 ms) */
 static uint32_t sq[AUDIO_STREAMS][SQ];          /* L | R << 16 */
 static volatile uint32_t sq_w[AUDIO_STREAMS], sq_r[AUDIO_STREAMS];

@@ -1909,7 +1909,7 @@ static void status(void)
 	if (video_on) {                                      /* CarPlay is on the VI layer: a translucent strip on top, */
 		fb = display_fb();                               /* redrawn in place (no full clear, no flip) */
 		gfx_target(fb);
-		gfx_fill(0, 0, GW, 40, 0xA0101830);
+		gfx_fill(0, 0, GW, 76, 0xA0101830);
 		char s[160], *p = str_cat(s, "CarPlay video ");
 		p = str_u(p, vid_frames); p = str_cat(p, " frames  ");
 		uint32_t el = millis() - vid_t0;
@@ -1917,16 +1917,21 @@ static void status(void)
 		p = str_u(p, vid_frames ? vid_dec_us / vid_frames : 0); p = str_cat(p, " us  rotate ");
 		p = str_u(p, vid_frames ? vid_rot_us / vid_frames : 0); p = str_cat(p, " us  err ");
 		p = str_u(p, vid_errs); if (vid_errs) { *p++ = '/'; p = str_u(p, vid_last_err); }
+		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
+		p = s; *p = 0;                                   /* second line: audio and touch */
 		for (int a = 0; a < 2; a++) if (aud[a].keyed) {
 			audio_stream_stats_t as = audio_stream_stats(a);
 			p = str_cat(p, a ? "  alt " : "  audio "); p = str_u(p, aud[a].pkts);
 			if (aud[a].bad) { p = str_cat(p, " bad "); p = str_u(p, aud[a].bad); }
 			if (aud[a].lost) { p = str_cat(p, " lost "); p = str_u(p, aud[a].lost); }
 			p = str_cat(p, " q "); p = str_u(p, as.level / 48); p = str_cat(p, "ms u "); p = str_u(p, as.underruns);
+			p = str_cat(p, " fmt "); p = hexn(p, (uint32_t)aud[a].fmt, 4); p = str_cat(p, " ctl "); p = str_u(p, aud[a].ctrl);
 		}
+		if (!aud[0].keyed && !aud[1].keyed) { p = str_cat(p, "audio: no SETUP ("); p = str_u(p, n_audio_setup); p = str_cat(p, ")"); }
+		p = str_cat(p, " out "); p = str_u(p, audio_stats.frames / 48000); p = str_cat(p, "s under "); p = str_u(p, audio_stats.underruns);
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
 		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
-		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
+		gfx_text(16, 40, s, &font16x32, 1, 0xFF40FF60);
 		dcache_flush();
 		return;
 	}
@@ -2147,7 +2152,7 @@ int main(void)
 	__asm__ volatile("csrw mtvec, %0" :: "r"(cp_trap_entry));
 	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* keep the boot ROM's USB handler out */
 
-	sound_init(); snd_vol = 18; snd_muted = 0; sound_input(SOUND_IN_F133); sound_apply();   /* amp: the F133's own audio */
+	sound_init(); snd_vol = 24; snd_muted = 0; sound_input(SOUND_IN_F133); sound_apply();   /* amp: the F133's own audio */
 	if (audio_init()) logf("carplaytest: audio init failed\n");
 	mfi_init();                                          /* certificate ready before the phone asks */
 	{ char id[5]; uint16_t fw; touch_ok = gt911_init(id, &touch_xmax, &touch_ymax, &fw) == 0 && touch_xmax && touch_ymax; }
