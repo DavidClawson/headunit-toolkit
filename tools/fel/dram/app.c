@@ -221,6 +221,7 @@ static int handle(const event *e)
 #define OV_Y 560
 #define OV_W 500
 #define OV_H 110
+static int cp_key_seen = -1;                          /* an unrecognised key, shown instead of the volume */
 static void cp_volume_overlay(int show)
 {
 	static uint32_t until; static int up;
@@ -228,8 +229,9 @@ static void cp_volume_overlay(int show)
 		until = millis() + 1500;
 		gfx_target(display_fb());
 		gfx_rrect(OV_X, OV_Y, OV_W, OV_H, 24, 0xB0101830);
-		char s[24], *p = str_cat(s, snd_muted ? "Muted" : "Volume ");
-		if (!snd_muted) p = str_u(p, (unsigned)snd_vol);
+		char s[24], *p;
+		if (cp_key_seen >= 0) { p = str_cat(s, "key 0x"); *p++ = "0123456789ABCDEF"[(cp_key_seen >> 4) & 15]; *p++ = "0123456789ABCDEF"[cp_key_seen & 15]; *p = 0; }
+		else { p = str_cat(s, snd_muted ? "Muted" : "Volume "); if (!snd_muted) p = str_u(p, (unsigned)snd_vol); }
 		gfx_text(OV_X + 28, OV_Y + 16, s, &font16x32, 1, 0xFFFFFFFF);
 		int bw = OV_W - 56, fill = snd_muted ? 0 : bw * snd_vol / SOUND_MAX;
 		gfx_fill(OV_X + 28, OV_Y + 68, bw, 16, 0x80FFFFFF);
@@ -342,7 +344,7 @@ int main(void)
 						if (!carplay_debug) { gfx_target(display_fb()); gfx_fill(0, 0, GW, 76, 0); dcache_flush(); }
 						continue;
 					}
-					else continue;
+					else { cp_key_seen = e.key; cp_volume_overlay(1); cp_key_seen = -1; continue; }   /* unknown: show its code */
 					cfg.vol = snd_vol; cfg.muted = snd_muted;
 					cp_volume_overlay(1);
 				}
