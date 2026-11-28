@@ -136,6 +136,33 @@ void audio_pcm_params(int ch, int vol, int sep) { if (ch >= 0 && ch < AUDIO_PCM_
 void audio_pcm_stop(int ch) { if (ch >= 0 && ch < AUDIO_PCM_VOICES) pcm[ch].len = 0; }
 int audio_pcm_playing(int ch) { return ch >= 0 && ch < AUDIO_PCM_VOICES && pcm[ch].len; }
 
+#define SQ 16384u                               /* frames per stream FIFO (341 ms) */
+#define SQ_START (48u * 60u)                    /* queued before a stream starts (60 ms) */
+static uint32_t sq[AUDIO_STREAMS][SQ];          /* L | R << 16 */
+static volatile uint32_t sq_w[AUDIO_STREAMS], sq_r[AUDIO_STREAMS];
+static int sq_run[AUDIO_STREAMS];
+static audio_stream_stats_t sst[AUDIO_STREAMS];
+
+int audio_stream_write(int s, const int16_t *lr, int frames)
+{
+	if (s < 0 || s >= AUDIO_STREAMS) return 0;
+	int k = 0;
+	for (; k < frames; k++) {
+		if (sq_w[s] - sq_r[s] >= SQ) { sst[s].overflows++; break; }
+		sq[s][sq_w[s] % SQ] = (uint16_t)lr[2 * k] | (uint32_t)(uint16_t)lr[2 * k + 1] << 16;
+		sq_w[s]++;
+	}
+	sst[s].frames_in += (uint32_t)k;
+	return k;
+}
+void audio_stream_reset(int s) { if (s >= 0 && s < AUDIO_STREAMS) { sq_r[s] = sq_w[s]; sq_run[s] = 0; } }
+audio_stream_stats_t audio_stream_stats(int s)
+{
+	audio_stream_stats_t t = sst[s];
+	t.level = sq_w[s] - sq_r[s]; t.playing = sq_run[s];
+	return t;
+}
+
 static int32_t pcm_r;                     /* right channel of the last mix() */
 static int16_t mix(void)
 {
@@ -160,6 +187,15 @@ static int16_t mix(void)
 		v[i].left--;
 	}
 	l += s; r += s;
+	for (int i = 0; i < AUDIO_STREAMS; i++) {
+		uint32_t have = sq_w[i] - sq_r[i];
+		if (!sq_run[i]) { if (have < SQ_START) continue; sq_run[i] = 1; }
+		if (!have) { sq_run[i] = 0; sst[i].underruns++; continue; }
+		uint32_t f = sq[i][sq_r[i] % SQ];
+		sq_r[i]++;
+		sst[i].frames_out++;
+		l += (int16_t)(f & 0xFFFF); r += (int16_t)(f >> 16);
+	}
 	if (r > 32767) r = 32767;
 	if (r < -32768) r = -32768;
 	pcm_r = r;

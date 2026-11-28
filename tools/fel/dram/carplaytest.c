@@ -24,6 +24,8 @@
 #include "h264dec.h"
 #include "video.h"
 #include "gt911.h"
+#include "audio.h"
+#include "tuner.h"
 #include "third_party/monocypher/monocypher.h"
 #include "third_party/monocypher/monocypher-ed25519.h"
 
@@ -1104,6 +1106,10 @@ static int auth_setup(const uint8_t *body, int n, uint8_t *out, int cap)
 /* ---- the session (docs/carplay-session.md) ---- */
 #define DISPLAY_UUID "f1330000-0000-4000-8000-000000000110"
 #define HID_UUID     "2a2a2a2a"
+#define AUDIO_PORT     7020            /* main audio (type 100): data 7020, control 7021; alt (101): 7022, 7023 */
+/* the phone's audio streams (docs/carplay-session.md §6): PCM 48 kHz, big-endian 16-bit, in RTP over UDP */
+static struct { uint8_t key[32]; int keyed, ch; int64_t type, fmt; uint32_t pkts, bad, lost, ctrl; uint16_t seq; int seq_ok; } aud[2];
+static uint32_t n_audio_setup;
 static uint8_t scr_key[32]; static int scr_keyed;
 static uint32_t setup110_ms;
 static int sess_setup1, n_info, n_record, n_cmd, n_feedback, n_s110, n_other;
@@ -1131,7 +1137,7 @@ static int info_plist(uint8_t *out, int cap)
 	bp_reset();
 	int r = bp_new_dict(24);
 	bp_set(r, "sourceVersion", bp_new_str("320.14"));
-	bp_set(r, "features", bp_new_int((int64_t)(0x615653AEE2ull & ~0x10004540A00ull)));   /* audio bits cleared */
+	bp_set(r, "features", bp_new_int((int64_t)0x615653AEE2ull));   /* audio on (bits 0x10004540A00 included) */
 	bp_set(r, "statusFlags", bp_new_int(4));
 	bp_set(r, "model", bp_new_str("Linux"));
 	bp_set(r, "manufacturer", bp_new_str(ACC_NAME));
@@ -1184,6 +1190,31 @@ static int info_plist(uint8_t *out, int cap)
 	bp_set(d, "adjacentViewAreas", bp_new_array(0));
 	bp_push(disp, d);
 	bp_set(r, "displays", disp);
+	/* audio: uncompressed PCM only (48 kHz; 0x8000 stereo, 0x4000 mono); a mono 48 kHz microphone is offered but not sent yet */
+	int lat = bp_new_array(9);
+	static const char *const lat_types[] = { 0, "default", "media", "telephony", "speechRecognition", "alert", 0, "default", 0 };
+	for (int i = 0; i < 8; i++) {
+		int e = bp_new_dict(4);
+		bp_set(e, "type", bp_new_int(i < 6 ? 100 : 101));
+		bp_set(e, "inputLatencyMicros", bp_new_int(0)); bp_set(e, "outputLatencyMicros", bp_new_int(0));
+		if (lat_types[i]) bp_set(e, "audioType", bp_new_str(lat_types[i]));
+		bp_push(lat, e);
+	}
+	bp_set(r, "audioLatencies", lat);
+	int fmts = bp_new_array(8);
+	static const struct { int type; const char *at; int mic; } fl[] = {
+		{ 100, "compatibility", 1 }, { 101, "compatibility", 0 }, { 100, "default", 1 }, { 100, "alert", 0 },
+		{ 100, "media", 0 }, { 100, "telephony", 1 }, { 100, "speechRecognition", 1 }, { 101, "default", 0 },
+	};
+	for (unsigned i = 0; i < sizeof fl / sizeof fl[0]; i++) {
+		int e = bp_new_dict(4);
+		bp_set(e, "type", bp_new_int(fl[i].type));
+		bp_set(e, "audioType", bp_new_str(fl[i].at));
+		bp_set(e, "audioOutputFormats", bp_new_int(0xC000));
+		if (fl[i].mic) bp_set(e, "audioInputFormats", bp_new_int(0x4000));
+		bp_push(fmts, e);
+	}
+	bp_set(r, "audioFormats", fmts);
 	/* touch */
 	int hids = bp_new_array(1), h = bp_new_dict(7);
 	bp_set(h, "uuid", bp_new_str(HID_UUID));
@@ -1239,7 +1270,23 @@ static int setup_reply(const uint8_t *body, int n, uint8_t *out, int cap)
 			int e = bp_new_dict(2);
 			bp_set(e, "type", bp_new_int(110)); bp_set(e, "dataPort", bp_new_int(SCREEN_PORT));
 			bp_push(arr, e);
-		} else n_other++;                                /* audio, alt screen, iAP channel: not offered */
+		} else if (ty == 100 || ty == 101) {            /* main / alt audio */
+			int a = ty == 100 ? 0 : 1;
+			n_audio_setup++;
+			int64_t cid = bp_int_of(bp_get(s, "streamConnectionID"), 0);
+			char salt[48]; char *q = str_cat(salt, "DataStream-Salt");
+			u64dec(q, (uint64_t)cid);
+			hk(aud[a].key, salt, "DataStream-Output-Encryption-Key");
+			aud[a].type = ty; aud[a].fmt = bp_int_of(bp_get(s, "audioFormat"), 0x8000);
+			aud[a].ch = (aud[a].fmt & 0x5554) ? 1 : 2;   /* the mono PCM bits */
+			aud[a].seq_ok = 0; aud[a].keyed = 1;
+			int e = bp_new_dict(4);
+			bp_set(e, "type", bp_new_int(ty));
+			bp_set(e, "dataPort", bp_new_int(AUDIO_PORT + 2 * a));
+			bp_set(e, "controlPort", bp_new_int(AUDIO_PORT + 2 * a + 1));
+			bp_set(e, "streamConnectionID", bp_new_int(cid));
+			bp_push(arr, e);
+		} else n_other++;                                /* alt screen, iAP channel: not offered */
 	}
 	bp_set(resp, "streams", arr);
 	return bp_write(resp, out, cap);
@@ -1602,6 +1649,34 @@ static void on_udp_session(const uint8_t *f, const uint8_t *ip, const uint8_t *u
 	udp_send(f + 6, ip + 8, TIMING_PORT, sp, r, 32);
 }
 
+/* audio RTP: 12-byte header | ciphertext | 16-byte tag | 8-byte LE nonce tail; AAD = header bytes 4..11 */
+static void on_audio_udp(int dp, const uint8_t *d, int n)
+{
+	int a = (dp - AUDIO_PORT) / 2;
+	if ((dp - AUDIO_PORT) & 1) { aud[a].ctrl++; return; }       /* RTCP: not needed to play */
+	if (!aud[a].keyed || n < 12 + 16 + 8) { aud[a].bad++; return; }
+	int len = n - 12 - 16 - 8;
+	static uint8_t pl[4096]; static int16_t lr[4096];
+	if (len > (int)sizeof pl) { aud[a].bad++; return; }
+	uint8_t nonce[12] = { 0 }; memcpy(nonce + 4, d + n - 8, 8);
+	crypto_aead_ctx x;
+	crypto_aead_init_ietf(&x, aud[a].key, nonce);
+	if (crypto_aead_read(&x, pl, d + 12 + len, d + 4, 8, d + 12, (size_t)len)) { aud[a].bad++; return; }
+	uint16_t seq = (uint16_t)(d[2] << 8 | d[3]);
+	if (aud[a].seq_ok && seq != (uint16_t)(aud[a].seq + 1)) aud[a].lost += (uint16_t)(seq - aud[a].seq - 1) < 1000 ? (uint16_t)(seq - aud[a].seq - 1) : 0;
+	aud[a].seq = seq; aud[a].seq_ok = 1;
+	aud[a].pkts++;
+	int frames = len / (2 * aud[a].ch);
+	if (frames > 2048) frames = 2048;
+	for (int i = 0; i < frames; i++) {                 /* big-endian samples; mono goes to both sides */
+		const uint8_t *p = pl + 2 * aud[a].ch * i;
+		int16_t l = (int16_t)(p[0] << 8 | p[1]);
+		int16_t r = aud[a].ch == 2 ? (int16_t)(p[2] << 8 | p[3]) : l;
+		lr[2 * i] = l; lr[2 * i + 1] = r;
+	}
+	audio_stream_write(a, lr, frames);
+}
+
 /* randomness: cycle-counter jitter of every received frame, hashed */
 static uint64_t ent[16]; static uint32_t ent_i, rng_ctr;
 static void ent_mix(void) { uint32_t i = ent_i++; ent[i & 15] ^= cycles() * 0x9E3779B97F4A7C15ull + i; }
@@ -1703,6 +1778,7 @@ static void on_frame(const uint8_t *f, int l, uint16_t ty)
 	int dp = u[2] << 8 | u[3];
 	if (dp == 5353) on_mdns(u + 8, ul - 8);
 	if (ty == 0x86DD && (dp == TIMING_PORT || dp == KEEPALIVE_PORT)) on_udp_session(f, f + 14, u, ul);
+	if (dp >= AUDIO_PORT && dp < AUDIO_PORT + 4) on_audio_udp(dp, u + 8, ul - 8);
 	if (dp == 67) n_dhcp_req++;
 }
 
@@ -1841,6 +1917,13 @@ static void status(void)
 		p = str_u(p, vid_frames ? vid_dec_us / vid_frames : 0); p = str_cat(p, " us  rotate ");
 		p = str_u(p, vid_frames ? vid_rot_us / vid_frames : 0); p = str_cat(p, " us  err ");
 		p = str_u(p, vid_errs); if (vid_errs) { *p++ = '/'; p = str_u(p, vid_last_err); }
+		for (int a = 0; a < 2; a++) if (aud[a].keyed) {
+			audio_stream_stats_t as = audio_stream_stats(a);
+			p = str_cat(p, a ? "  alt " : "  audio "); p = str_u(p, aud[a].pkts);
+			if (aud[a].bad) { p = str_cat(p, " bad "); p = str_u(p, aud[a].bad); }
+			if (aud[a].lost) { p = str_cat(p, " lost "); p = str_u(p, aud[a].lost); }
+			p = str_cat(p, " q "); p = str_u(p, as.level / 48); p = str_cat(p, "ms u "); p = str_u(p, as.underruns);
+		}
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
 		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
 		gfx_text(16, 4, s, &font16x32, 1, 0xFF40FF60);
@@ -2064,6 +2147,8 @@ int main(void)
 	__asm__ volatile("csrw mtvec, %0" :: "r"(cp_trap_entry));
 	__asm__ volatile("csrci mstatus, 8\n\tcsrw mie, zero");   /* keep the boot ROM's USB handler out */
 
+	sound_init(); snd_vol = 18; snd_muted = 0; sound_input(SOUND_IN_F133); sound_apply();   /* amp: the F133's own audio */
+	if (audio_init()) logf("carplaytest: audio init failed\n");
 	mfi_init();                                          /* certificate ready before the phone asks */
 	{ char id[5]; uint16_t fw; touch_ok = gt911_init(id, &touch_xmax, &touch_ymax, &fw) == 0 && touch_xmax && touch_ymax; }
 	pairing_init();
@@ -2108,6 +2193,7 @@ int main(void)
 	uint32_t since = millis();
 	for (;;) {
 		device_poll();
+		audio_service();
 		if (video_on) touch_poll();
 		uint32_t resets;
 		musb_stats(&resets, 0);
