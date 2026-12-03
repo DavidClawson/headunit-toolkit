@@ -1292,3 +1292,85 @@ The real cause is still open: probably the main loop not reading USB during redr
   - chip bring-up and an access point on a SoftMAC chip: big;
   - roughly 3–5 months in all.
 - First step: read the SDIO CCCR/CIS and the chip's marking.
+
+---
+
+## 2026-12-02: all-our-own-bits USB install — stock firmware accepts it and launches the flasher, but the write never lands on our bench
+
+Goal: let someone with a bone-stock unit install our firmware from a FAT32 stick
+(`Update/LTTF133.img` — the stock auto-updater), no SPI clip and no vendor image.
+A small, inspectable, all-our-own-bytes package the web app could build — a
+foothold others can use or fork. Tooling lives in `tools/webflash/`.
+
+**What we proved, and it holds:**
+- The stock updater (`/mod/update.mod`, Allwinner sunxi-sprite) does **no
+  signature, hash, or encryption** — only the `IMAGEWTY` magic, a CRC32 over the
+  DLINFO and MBR maps, the GPT signature, and a 4-byte additive word-sum per
+  partition. All four reproduced **byte-for-byte** against the vendor image
+  (`validate_against_stock.py`).
+- It is self-describing: the write list is a `DLINFO` map *inside* the image,
+  which we author. The soft version gate is bypassed when `version.fex` is the
+  ASCII string `force_update`.
+- `tools/webflash/` builds an image of only our bytes and offline-simulates the
+  documented updater loop against a copy of a real NOR dump.
+
+**The bench campaign — 5 USB flashes, full 16 MB backup + FEL recovery ready the
+whole time, nothing damaged:**
+
+| # | image | result |
+|---|---|---|
+| 1 | stock 3-partition table, DLINFO names `HUFW1`/`HUFW2` | "APP Update 0%", spun forever, nothing written — the names matched no partition in the table |
+| 2–3 | 5-partition table carving our gaps; (3) also carried a boot0 item | ~4–5 s, nothing written; the boot0 item made no difference |
+| 4 | 5-partition table + a `UDISK` entry (a name present in *both* tables) | ~4–5 s, `UDISK` not written either |
+| 5 | **vendor-exact** `bootA`+`ROOTFS` (the vendor's own bytes, item names, DLINFO), our boot0 kept | ~4–5 s, nothing written — the control |
+
+**Three reverse-engineering passes narrowed it to one place.**
+- *update.mod's format and worker loop:* fully traced; our image satisfies every
+  check it makes. There is no repartition-refusal check — a modified table is not
+  rejected by the module.
+- *The app trigger (`/apps/init.axf`):* its only pre-flash gates are "the file
+  exists" and the `force_update` version check (`check_img`). Our image passes
+  both. The `Config.ini` write we kept seeing land in `UDISK` is `UpdateConfig`
+  running *after* that check passes — i.e. proof the app **decided to update and
+  launched the real flasher.** The flash list comes only from our DLINFO; the
+  `SCRIPT`/`sys_partition`/`___GPT`/DTB items we omit are consumed by the SD-card
+  production tool, not the on-device updater, so dropping them is harmless.
+
+**The decisive control (attempt 5).** A vendor-exact image — the vendor's own
+melis + rootfs bytes, its own item subTypes, its own two-entry DLINFO — with only
+our boot0 kept so the FEL window survived. It wrote **nothing**, in 4–5 s, exactly
+like every image of ours. Afterward `HUFW` was still at `0x120000` and `HUS2` at
+`0xD20000`; `ROOTFS` had not even been erased.
+
+**Conclusion.** It was never our image. The stock app accepts it and launches the
+flasher; the runtime **write path simply does not execute on this bench unit.**
+The USB updater worked on this unit when it was pure stock (your ~30–45 s updates
+from before) and stopped after we converted it — patched boot0 selector plus our
+stage1/stage2. So the blocker is a property of **our converted unit's runtime**,
+not of the deliverable, and it lives below what the binaries can show.
+
+Solved and shippable: the format is fully reverse-engineered, the image is
+byte-exact, and **stock firmware accepts it and starts the flash**. Unproven: the
+final write landing — because our only unit is the one our own work disturbed.
+
+**Next-step hypotheses (for us or a contributor with a spare unit):**
+1. *Most likely.* Our boot0 conversion broke the USB-flash path on *this* unit; a
+   pristine stock unit (the real end-user target) still flashes. Test:
+   clip-restore to pristine stock, re-run the vendor-exact control, then our image.
+2. The NOR write/erase primitive no-ops unless the **running** sys_config reports
+   `storage_type == 3`. The stock config says `3`, and "stock mode" tail-calls
+   boot0's original loader (so melis boots faithfully) — but confirm the value at
+   runtime (serial, or an instrumented stage2).
+3. The kernel's `/dev/spinor` logical device may be bounded by the boot-time
+   partition map — but that would not explain the in-layout `bootA`/`ROOTFS`/
+   `UDISK` writes failing too, so it is either a broader write-disable or an early
+   worker abort that is invisible to static RE.
+4. **Serial console** (UART on PB6/PB7; the stock config sets `bPrintLog=1`) would
+   print the updater's own decisions and the exact failure — the definitive
+   instrument, and the honest end of guessing. Parked for the 0.4 mm solder.
+5. If our boot0 patch leaves any controller/clock state the SPI *write* path
+   depends on, a true stock boot0 would not — which (1) settles directly.
+
+Nothing was ever at risk: boot0 and the FEL window stayed ours on every attempt,
+the full 16 MB backup (`stock/nor/pre-usbtest-*.bin`) is the restore point, and
+FEL recovery was available throughout.
