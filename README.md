@@ -12,6 +12,12 @@ text** with a live crop-and-scale preview, and download a patched image. No
 install, no CLI — it runs entirely client-side (Pyodide/WASM), so **your
 firmware is never uploaded anywhere.**
 
+> 🙋 **Help wanted — the USB flasher.** Stock firmware accepts an all-our-own-bytes
+> `LTTF133.img` and launches its flasher, but the write never lands on our (already
+> converted) bench unit — even a vendor-exact control writes nothing. If you have a
+> **pristine stock** unit, [issue #20](https://github.com/DavidClawson/headunit-toolkit/issues/20)
+> needs a single test. Tooling + full write-up: [`tools/webflash/`](tools/webflash/).
+
 ---
 
 **Verified on:** a [SJoyBring 7" QLED double-DIN](https://www.amazon.com/dp/B0CT5P32L7)
