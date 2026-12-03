@@ -197,6 +197,18 @@ but the preset **curves/band frequencies live in `init.axf` + a hardware-DSP
 a resource edit. The moddable opportunity here is cosmetic (relabel/restyle),
 not acoustic.
 
+## Own-firmware add-ons (parked until the core is solid)
+
+Ideas for once our own firmware is the whole stack (2026-12-01). CPU and RAM
+(~1 GHz C906, 64 MB) are not the limit for any of them; the radios are. Parked
+until the core work (CarPlay, audio, home screen, flashing) is further along.
+
+| idea | needs | status / first step |
+|---|---|---|
+| **Phone config page** (settings + upload a background image) | the access point on the iComm SSV6x5x (SoftMAC, no driver of ours yet), then lwIP + a tiny HTTP server; a 150–300 KB JPEG fits in the NOR space our image frees | blocked on Wi-Fi; comes almost free if wireless CarPlay builds the access point. Stopgap: load the background from a USB stick at boot |
+| **OBD-II codes via a Bluetooth ELM327** (read codes with mode 03, clear with mode 04, live data with mode 01) | the WB020 Bluetooth module (UART4, AT commands) opening an outbound SPP/RFCOMM link to a non-phone device (`AT#SP` already opens RFCOMM for iAP2) | unconfirmed: bench-test whether the WB020 will search for, pair with (PIN 1234) and connect to an ELM327, and whether it can keep a phone connected at the same time. Fallback: a USB ELM327 (it shows up as a USB serial adapter) through a hub |
+| **TPMS** | no 315/433 MHz receiver on the board | cheapest first: (1) manufacturer-specific OBD codes for tire pressure, if the car exposes them, via the ELM327 above; (2) a USB TPMS dongle from the Android head-unit market (serial protocol to reverse-engineer); (3) a CC1101/RFM69 on spare SPI/GPIO, decoding the car's own sensors (formats documented by the open-source rtl_433 project). The stock app's dormant TPMS controls (above) suggest the vendor sold a plug-in receiver |
+
 ## Suggested order
 
 Priority 0 (factory code/menu docs) unblocks several Tier-B items, so it comes
