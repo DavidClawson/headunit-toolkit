@@ -2,7 +2,8 @@
  * settings_ui.c: the Settings page.
  *   Button colour: 9 swatches (the MCU's modes), applied at once.
  *   Screen brightness: - / + (and the knob), 10 steps.
- *   System: reboot to stock (tap twice), the watchdog freeze test, versions.
+ *   System: reboot to stock (tap twice), the watchdog freeze test, touch sounds,
+ *   back up the flash to a USB stick (backup.c), versions.
  * Everything lands in cfg, which settings.c saves.
  */
 #include "lib.h"
@@ -15,8 +16,9 @@
 #include "settings.h"
 #include "settings_ui.h"
 #include "carplay.h"
+#include "backup.h"
 
-enum { S_LED0 = 1, S_LED8 = S_LED0 + 6, S_BRDN, S_BRUP, S_STOCK, S_FREEZE, S_CLICKS, S_CPSTATS, S_END };
+enum { S_LED0 = 1, S_LED8 = S_LED0 + 6, S_BRDN, S_BRUP, S_STOCK, S_FREEZE, S_CLICKS, S_CPSTATS, S_BACKUP, S_END };
 #define BTN 0x2b3a5c
 
 /* solid colours only: "cycle" and "off" didn't behave reliably on the bench (2026-11-27) */
@@ -32,8 +34,8 @@ static void rect(int id, int *x, int *y, int *w, int *h)
 	if (id == S_BRDN) { *x = 60;  *w = 140; return; }
 	if (id == S_BRUP) { *x = 760; *w = 140; return; }
 	if (id == S_CPSTATS) { *x = 940; *w = 300; return; }
-	*y = 520; *w = 340;
-	*x = id == S_STOCK ? 60 : id == S_FREEZE ? 430 : 800;
+	*y = 520; *w = 280;
+	*x = 60 + 295 * (id == S_STOCK ? 0 : id == S_FREEZE ? 1 : id == S_CLICKS ? 2 : 3);
 }
 
 int settings_ui_hit(int x, int y)
@@ -81,7 +83,9 @@ void settings_ui_draw(int pressed)
 	button(S_FREEZE, "Freeze test", pressed == S_FREEZE, BTN);
 	button(S_CLICKS, cfg.no_clicks ? "Touch sounds: off" : "Touch sounds: on", pressed == S_CLICKS,
 	       cfg.no_clicks ? BTN : 0x2f6b3a);
-	gfx_text(800, 606, "clicks when Bluetooth is idle", &font8x16, 1, 0x8aa0c8);
+	gfx_text(650, 606, "clicks when Bluetooth is idle", &font8x16, 1, 0x8aa0c8);
+	button(S_BACKUP, "Back up to USB", pressed == S_BACKUP, cfg.backed_up ? BTN : 0x8f5b13);
+	gfx_text(945, 606, cfg.backed_up ? "flash copied to a stick" : "not backed up yet", &font8x16, 1, 0x8aa0c8);
 
 	char s[160], *p = str_cat(s, "Tuner: ");
 	if (tuner.ok) { p = str_cat(p, "Si47"); p = str_u(p, tuner.part); *p++ = ' '; *p++ = 'f'; *p++ = 'w';
@@ -110,6 +114,7 @@ int settings_ui_press(int id)
 		confirm_until = millis() + 3000;
 	}
 	if (id == S_CLICKS) cfg.no_clicks = !cfg.no_clicks;
+	if (id == S_BACKUP) backup_run(0);
 	if (id == S_CPSTATS) carplay_debug = !carplay_debug;   /* the strip over the CarPlay video; not saved */
 	if (id == S_FREEZE) {
 		logf("app: freeze test\n");

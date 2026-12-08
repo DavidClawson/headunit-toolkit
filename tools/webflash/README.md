@@ -65,6 +65,11 @@ Not yet tested: uninstalling from a unit that runs our boot0 (stock started
 through our boot0, then a stock stick). On 2026-12-02 stick writes failed on
 the converted bench unit; entry 5 finds out whether that was the conversion.
 
+The first boots after the install copy the whole flash to the stick still in
+the port, as `FLASH00.BIN` (bench queue entry 7; Settings → Back up to USB
+does it any time). Keep it: it holds the unit's own data, which no update
+image has.
+
 ## The install image, by hand
 
 Give `mkupdate.py` our own boot0 (`tools/fel/boot0/boot0.img`) as `--boot0`
