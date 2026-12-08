@@ -206,3 +206,76 @@ the car (say, in the garage) gets grabbed.
   other pair, `MG`/`MH` (a toggle in its Bluetooth settings), next session.
 - The key lights stay on in standby: `LED_OFF` misbehaved on 2026-11-27;
   note what the lights do.
+
+---
+
+## 5. Does a stock unit take our files from a USB stick?
+
+- **Branch / commit:** `carplay-net` (this entry; no firmware change)
+- **Status:** waiting for the bench (queued 2026-12-08)
+- **Needs:** the SPI clip and Pico (`boot-and-recovery.md`), a FAT32 stick,
+  the stock `stock/LTTF133.img`, about 45 minutes.
+
+**Why.** Installing from a stick needs the stock updater to actually write.
+On 2026-12-02 it accepted our image and started, but wrote nothing, even for
+a vendor-exact control image ([devlog](devlog.md)). The bench unit had already
+been converted to our firmware, and the updater worked when the unit was
+stock. This test puts the bench unit back to exact stock and tries again. It
+decides whether a stick install is possible at all, and whether a plain stock
+update is a working uninstall.
+
+**Build the test image** (only our two files; the boot0 item is the unit's
+own, so the updater skips it):
+
+```sh
+make -C tools/fel/dram stage1.fw app2.s2
+head -c 49152 stock/nor/after.bin > build/webflash/boot0-stock.bin
+python3 tools/webflash/mkupdate.py --stage1 tools/fel/dram/stage1.fw \
+    --stage2 tools/fel/dram/app2.s2 --boot0 build/webflash/boot0-stock.bin \
+    -o build/webflash/ours/Update/LTTF133.img
+python3 tools/webflash/sim_flash.py build/webflash/ours/Update/LTTF133.img stock/nor/after.bin
+```
+
+`sim_flash.py` should end with `SIMULATION PASSED` (checked 2026-12-08).
+
+**Steps.** `$F` is the flashrom command from `boot-and-recovery.md` step 3.
+From step 2 on the unit has no FEL window, so the clip is the only recovery.
+Keep it handy.
+
+1. **Save the converted state.** With 12 V off, clip on: `$F -r
+   stock/nor/pre-stick-1.bin`, again to `pre-stick-2.bin`, `cmp` them.
+2. **Back to exact stock.** `$F -w stock/nor/after.bin` (whole chip, ends
+   `VERIFIED.`). Clip off, 12 V on: the stock UI comes up, no "NOR" anywhere.
+3. **Control: a plain stock update.** Stick with `Update/LTTF133.img` = the
+   unmodified `stock/LTTF133.img`. Insert with the unit running. Note the
+   progress and how long it takes (it took ~30–45 s before the conversion,
+   ~4–5 s while converted).
+4. **Our image.** Stick with `build/webflash/ours/Update/LTTF133.img`. Same
+   notes. The unit should reboot into normal stock: our files do nothing
+   without the picker. Then 12 V off, clip on, `$F -r stock/nor/after-ours.bin`
+   and check:
+   ```sh
+   python3 - <<'PY'
+   d = open("stock/nor/after-ours.bin", "rb").read()
+   s1 = open("tools/fel/dram/stage1.fw", "rb").read()
+   s2 = open("tools/fel/dram/app2.s2", "rb").read()
+   print("stage1", d[0x120000:0x120000 + len(s1)] == s1)
+   print("stage2", d[0xD20000:0xD20000 + len(s2)] == s2)
+   a = open("stock/nor/after.bin", "rb").read()
+   print("rest of 0..0xF20000 unchanged",
+         d[:0x120000] == a[:0x120000] and d[0x130000:0xD20000] == a[0x130000:0xD20000])
+   PY
+   ```
+5. **Uninstall by stock update.** Repeat step 3, then read the chip again
+   (`after-uninstall.bin`). Expected: `0xD20000` onwards is zeros again (the
+   stock data item runs to `0xF20000`). The 4 KB of stage one at `0x120000`
+   stays (stock never writes there; stock's boot0 never reads it).
+6. **Put the bench unit back.** `$F -w stock/nor/pre-stick-1.bin`, clip off,
+   power on: FEL window, then ours, as before this test.
+
+**Pass.** Steps 3 and 4 take tens of seconds, step 4's check prints three
+`True`, and step 5 shows the stage-two area cleared. Then the stick install
+and the uninstall both work on a stock unit, and the blocker was our
+conversion. **If step 3 or 4 writes nothing on exact stock,** the blocker is
+elsewhere (the next instrument is the serial console). Note the screen text
+and timing either way.
