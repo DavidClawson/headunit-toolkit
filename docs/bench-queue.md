@@ -96,3 +96,56 @@ two pin voltages, the amp's part number, and where STBY and mute lead.
 - If they go to the F133, we have a GPIO to drive.
 - If they never change, the amp is always on by design, and the fix is just
   muting (which we already do).
+
+---
+
+## 3. The microphone: Siri and phone calls through CarPlay
+
+- **Branch / commit:** `carplay-net` (see the commit "CarPlay: send the head unit's microphone to the phone")
+- **Status:** waiting for the bench (queued 2026-12-08)
+
+**What changed.** We already offered the phone a mono 48 kHz microphone in
+`/info` but never sent anything. Now, when the phone sets up main audio
+(stream 100) with a `dataPort`, which it does for calls and Siri, the firmware
+starts the mic and streams it to that port until the stream is torn down.
+
+- `mic.c`: MIC3 → ADC3 (the settings `micprobe.c` found on the bench),
+  captured by DMA channel 1 into a 170 ms ring. Playback stays on channel 0.
+- `carplay.c`: RTP packets like the downlink's, sealed with ChaCha20-Poly1305
+  under `DataStream-Input-Encryption-Key`. Payload is big-endian 16-bit PCM,
+  duplicated to stereo if the stream is stereo. The packet layout follows
+  xcertplay's `MicrophonePacketizer`. A packet built by our code decrypts
+  correctly with an independent ChaCha20-Poly1305 (Python `cryptography`) on
+  the host.
+- Packet size is the phone's `framesPerPacket` (20 ms if absent), halved until
+  it fits one 1500-byte packet.
+- The CarPlay stats strip shows `mic <packets>x<samples per packet> fpp
+  <phone's framesPerPacket> pk <peak level>` while the mic runs.
+
+**Steps.**
+1. Build and write `app2.s2` as in entry 1 (it includes entry 1's change).
+2. Settings → **CarPlay stats: on**. Plug in the iPhone.
+3. **Siri:** press and hold the CarPlay home button (bottom-left of the
+   CarPlay screen), or say "Hey Siri" to the phone. Ask something simple
+   ("what time is it"). Watch the strip.
+4. **A call:** call a second phone from the CarPlay Phone app. Talk from the
+   driver's seat position; have the other side say what they hear.
+
+**Pass.**
+- The strip shows `mic` packets counting up while Siri listens or during the
+  call, and `pk` rises when you talk.
+- Siri understands the request.
+- The other side of the call hears you clearly.
+- Nothing else breaks: music plays before and after, and video and touch keep
+  working.
+
+**If it fails.** Note the strip, and the `S100`/`MIC`/`TD` tags in the request
+log.
+- No `MIC` tag: the phone didn't send a `dataPort` (or not at 48 kHz).
+- `mic` counting but Siri hears nothing: check `pk`. A low peak means a gain
+  problem. A normal peak means a packet problem (look at `fpp`).
+- `drop` rising: the main loop isn't reading the mic often enough.
+
+**Known gap.** There is no echo cancellation. In a call, the far side may
+hear themselves through the speakers. Note how bad it is: that decides
+whether AEC comes next.

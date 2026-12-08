@@ -22,6 +22,7 @@
 #include "video.h"
 #include "gt911.h"
 #include "audio.h"
+#include "mic.h"
 #include "tuner.h"
 #include "carplay.h"
 #include "third_party/monocypher/monocypher.h"
@@ -1123,6 +1124,12 @@ static struct {
 	uint32_t last_ms; int gap; uint32_t gaps;    /* packets stopping for > 1 s while set up */
 } aud[2];
 static int phone_tport;               /* the phone's timing port (SETUP #1) */
+/* the microphone uplink: when the phone's SETUP for main audio (100) carries a dataPort, it wants
+   our mic there for as long as that stream lives (calls, Siri). Same RTP layout and AEAD as the
+   downlink, under DataStream-Input-Encryption-Key; payload big-endian 16-bit PCM in the stream's
+   format (docs/carplay-session.md §6; xcertplay MicrophonePacketizer) */
+static struct { uint8_t key[32]; int on, port, ch, spp, fpp; uint16_t seq; uint32_t ts; uint64_t nonce; uint32_t pkts; } up;
+static void mic_up_stop(void) { if (up.on) mic_stop(); up.on = 0; }
 static int feedback_reply(uint8_t *out, int cap);
 static uint32_t n_t210_out, n_t211_in, last_t210_ms; static uint64_t t210_pending;
 static int clk_synced; static int64_t clk_off;   /* our NTP clock = mono + clk_off (NTP units) */
@@ -1207,7 +1214,7 @@ static int info_plist(uint8_t *out, int cap)
 	bp_set(d, "adjacentViewAreas", bp_new_array(0));
 	bp_push(disp, d);
 	bp_set(r, "displays", disp);
-	/* audio: uncompressed PCM only (48 kHz; 0x8000 stereo, 0x4000 mono); a mono 48 kHz microphone is offered but not sent yet */
+	/* audio: uncompressed PCM only (48 kHz; 0x8000 stereo, 0x4000 mono); the microphone is mono 48 kHz (mic_up_poll) */
 	int lat = bp_new_array(9);
 	static const char *const lat_types[] = { 0, "default", "media", "telephony", "speechRecognition", "alert", 0, "default", 0 };
 	for (int i = 0; i < 8; i++) {
@@ -1299,6 +1306,20 @@ static int setup_reply(const uint8_t *body, int n, uint8_t *out, int cap)
 			aud[a].ch = (aud[a].fmt & 0x5554) ? 1 : 2;   /* the mono PCM bits */
 			aud[a].seq_ok = 0; aud[a].keyed = 1; aud[a].cid = cid; aud[a].started = 0; aud[a].gap = 0;
 			aud[a].lat_ms = (uint32_t)bp_int_of(bp_get(s, "audioLatencyMs"), 0);
+			if (ty == 100) {                             /* a dataPort here is where the phone wants our mic */
+				int64_t mp = bp_int_of(bp_get(s, "dataPort"), 0);
+				mic_up_stop();
+				if (mp > 0 && mp < 65536 && (aud[a].fmt & 0xC000)) {   /* 48 kHz: the only rate we offer */
+					hk(up.key, salt, "DataStream-Input-Encryption-Key");
+					up.port = (int)mp; up.ch = aud[a].ch;
+					up.fpp = (int)bp_int_of(bp_get(s, "framesPerPacket"), 0);
+					up.spp = up.fpp > 0 && up.fpp <= 2048 ? up.fpp : 960;   /* 20 ms if not given */
+					while (up.spp * up.ch * 2 + 36 > 1452) up.spp /= 2;      /* one IPv6 packet on a 1500 MTU */
+					up.seq = 0; up.ts = 0; up.nonce = 0; up.pkts = 0;
+					up.on = mic_start() == 0;
+					log_tag(up.on ? "MIC" : "MICfail");
+				}
+			}
 			int e = bp_new_dict(4);
 			bp_set(e, "type", bp_new_int(ty));
 			bp_set(e, "dataPort", bp_new_int(AUDIO_PORT + 2 * a));
@@ -1417,6 +1438,7 @@ static void handle_requests(tconn *c)
 				if (ss >= 0) for (int k = 0; k < bp_nodes[ss].n; k++) {   /* forget a torn-down audio stream */
 					int64_t ty = bp_int_of(bp_get(bp_item(ss, k), "type"), 0);
 					if (ty == 100 || ty == 101) aud[ty == 100 ? 0 : 1].keyed = 0;
+					if (ty == 100) mic_up_stop();
 				}
 			}
 			else { n_other++; log_tag(method); }
@@ -2027,6 +2049,11 @@ static void status(void)
 		p = str_cat(p, " fb "); p = str_u(p, (uint32_t)n_feedback);
 		p = str_cat(p, " out "); p = str_u(p, audio_stats.frames / 48000); p = str_cat(p, "s under "); p = str_u(p, audio_stats.underruns);
 		p = str_cat(p, " gap "); p = str_u(p, audio_stats.max_gap_ms); p = str_cat(p, "ms");
+		if (up.on) {
+			p = str_cat(p, "  mic "); p = str_u(p, up.pkts); *p++ = 'x'; p = str_u(p, (uint32_t)up.spp);
+			p = str_cat(p, " fpp "); p = str_u(p, (uint32_t)up.fpp); p = str_cat(p, " pk "); p = str_u(p, mic_stats.peak);
+			if (mic_stats.dropped) { p = str_cat(p, " drop "); p = str_u(p, mic_stats.dropped); }
+		}
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
 		{ int k = req_log_n > 28 ? req_log_n - 28 : 0; p = str_cat(p, "  "); p = str_cat(p, req_log + k); }
 		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
@@ -2223,6 +2250,7 @@ static void session_reset(void)
 	vid_frames = vid_dec_us = vid_rot_us = vid_errs = 0;
 	for (int i = 0; i < AUDIO_STREAMS; i++) audio_stream_reset(i);
 	memset(aud, 0, sizeof aud);
+	mic_up_stop();
 	memset(cn, 0, sizeof cn);
 	phone_tport = 0; t210_pending = 0; last_t210_ms = 0; n_t210_out = n_t211_in = 0; clk_synced = 0;
 	scr_keyed = 0; sc_ctr = 0; sb_n = 0; setup110_ms = 0; n_s110 = 0; sess_setup1 = 0; n_audio_setup = 0;
@@ -2294,6 +2322,31 @@ const char *carplay_line(void)
 	return s;
 }
 
+/* send whatever whole packets the mic has ready */
+static void mic_up_poll(void)
+{
+	if (!up.on || !have_phone_ll) return;
+	static int16_t pcm[1024]; static uint8_t pkt[1460], body[1424];
+	for (int guard = 0; guard < 8 && mic_level() >= up.spp; guard++) {
+		int n = mic_read(pcm, up.spp);
+		int len = 0;
+		for (int i = 0; i < n; i++)                        /* big-endian; mono mic duplicated for a stereo stream */
+			for (int c = 0; c < up.ch; c++) { body[len++] = (uint8_t)((uint16_t)pcm[i] >> 8); body[len++] = (uint8_t)pcm[i]; }
+		uint8_t *h = pkt;
+		h[0] = 0x80; h[1] = 100; h[2] = (uint8_t)(up.seq >> 8); h[3] = (uint8_t)up.seq;
+		h[4] = (uint8_t)(up.ts >> 24); h[5] = (uint8_t)(up.ts >> 16); h[6] = (uint8_t)(up.ts >> 8); h[7] = (uint8_t)up.ts;
+		h[8] = h[9] = h[10] = h[11] = 0;                    /* SSRC 0 */
+		uint8_t nonce[12] = { 0 };
+		for (int i = 0; i < 8; i++) nonce[4 + i] = (uint8_t)(up.nonce >> (8 * i));
+		crypto_aead_ctx x;
+		crypto_aead_init_ietf(&x, up.key, nonce);
+		crypto_aead_write(&x, pkt + 12, pkt + 12 + len, h + 4, 8, body, (size_t)len);   /* AAD: timestamp + SSRC */
+		memcpy(pkt + 12 + len + 16, nonce + 4, 8);         /* the nonce counter, little-endian, after the tag */
+		udp_send(phone_mac, phone_ll, AUDIO_PORT, (uint16_t)up.port, pkt, 12 + len + 16 + 8);
+		up.seq++; up.ts += (uint32_t)n; up.nonce++; up.pkts++;
+	}
+}
+
 void carplay_poll(void)
 {
 	if (phase == 0) {                                    /* host: wait for the phone */
@@ -2324,6 +2377,7 @@ void carplay_poll(void)
 		device_poll();
 		if (video_on) touch_poll();
 		(void)mono_ns();                                 /* keep its 32-bit wrap count current */
+		mic_up_poll();
 		if (phone_tport && have_phone_ll && cn[C_CTRL].state == 2 && millis() - last_t210_ms >= 1000) {
 			last_t210_ms = millis();
 			uint8_t q[32] = { 0 };
