@@ -86,9 +86,9 @@ static void backlight_on(void)
 #define PWM_PERIOD 1200u
 void display_brightness(int level)
 {
-	if (level < 1) level = 1;
+	if (level < 0) level = 0;
 	if (level > 10) level = 10;
-	unsigned duty = PWM_PERIOD * (unsigned)(level * 10 - 3) / 100u;     /* 7 % .. 97 % */
+	unsigned duty = level ? PWM_PERIOD * (unsigned)(level * 10 - 3) / 100u : 0;   /* 7 % .. 97 %; 0 = dark (standby) */
 	wr32(0x020017AC, rd32(0x020017AC) | 1u | (1u << 16));               /* PWM bus gate, out of reset */
 	wr32(PWM + 0x2C, 0);                                                /* pair 6/7: 24 MHz crystal, /1 */
 	wr32(PWM + 0x40, (rd32(PWM + 0x40) | (1u << 7)) & ~(1u << 23));     /* ch7 clock on, no bypass */
@@ -119,12 +119,17 @@ int display_up(uint32_t fb)
 /* TCON0 TRI_FINISH (GINT0 bit 11): set when the TCON finishes sending a frame
    to the DSI controller, i.e. the start of vertical blanking. Linux's DSI path
    uses the same flag. Write 0 to clear. */
+/* called while waiting for vblank: a program can keep its audio ring topped up */
+__attribute__((weak)) void display_idle(void) {}
+
 int display_vblank_wait(void)
 {
 	wr32(TCON + 0x04, rd32(TCON + 0x04) & ~(1u << 11));
 	uint32_t t0 = ticks();
-	while (!(rd32(TCON + 0x04) & (1u << 11)))
+	while (!(rd32(TCON + 0x04) & (1u << 11))) {
+		display_idle();
 		if (ticks() - t0 > 50000u * TICKS_PER_US) return -1;
+	}
 	return 0;
 }
 

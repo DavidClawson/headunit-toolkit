@@ -26,6 +26,9 @@ extern bt_state bt;
 void bt_init(void);
 int  bt_poll(void);         /* read status lines; 1 when bt.* changed */
 void bt_cmd(const char *c); /* sends AT#c\r\n */
+void bt_policy(int off, int manual);   /* apply the switches now (boot, wake, Settings): off = AT#CD + AT#CB; on = AT#CA (+ AT#CC unless manual) */
+void bt_policy_tick(void);             /* call after bt_poll(): enforces off, and manual's drop of the module's own reconnect */
+void bt_connect(void);                 /* the user asked: AT#CC, and the connection stays even with auto-connect off */
 #define bt_play()  bt_cmd("MB")
 #define bt_pause() bt_cmd("MA")
 #define bt_next()  bt_cmd("MD")
