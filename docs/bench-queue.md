@@ -55,3 +55,44 @@ underruns points at USB not being read often enough.
 
 **Also check.** Home screen and page backgrounds look the same as before
 (same gradient, no seams or stripes).
+
+---
+
+## 2. Who switches the speaker amp? (issue #3)
+
+- **Branch:** none needed: measurement only, on stock and on our firmware
+- **Status:** waiting for the bench (queued 2026-12-08)
+- **Needs:** the case open, a multimeter, ideally a scope; the bench supply's
+  current readout
+
+**Why.** In our firmware the speaker amp stays powered with nothing playing
+and gets warm. The stock app has no amp command
+([`mcu-protocol.md`, amp section](mcu-protocol.md#amp-standby-and-mute-what-the-stock-app-does-static-2026-12-08)),
+so the MCU (Bluetrum AB5301) or the hardware must switch it. This finds which
+pin does it and who drives it.
+
+**Steps.**
+1. **Identify the amp.** Read the marking on the speaker amp chip (the big
+   power part, usually on the heatsink). Photograph it. From its datasheet,
+   note the **standby (STBY)** and **mute** pins and which level means on.
+2. **Stock firmware** (boot stock: hold the status bar 3 s in ours, or let the
+   selector fall back). Note the supply current, and STBY and mute pin
+   voltages, in each state:
+   - playing radio or Bluetooth at a normal volume;
+   - muted (knob push);
+   - volume at 0;
+   - idle on the home screen with nothing playing for a minute;
+   - **ACC off** (disconnect ACC, keep B+): wait until the screen goes off.
+3. **Our firmware**, same states where they exist (playing radio, muted,
+   idle on the home screen).
+4. **Trace the pins.** With the unit off, check continuity from STBY and mute
+   to the AB5301's pins (LQFP48) and to any nearby transistor. Note where
+   each one goes.
+
+**What counts as a result.** A table of the states with the current and the
+two pin voltages, the amp's part number, and where STBY and mute lead.
+- If they go to the AB5301 and change with ACC only, the MCU owns the amp: we
+  look for the MCU command or state that drives them.
+- If they go to the F133, we have a GPIO to drive.
+- If they never change, the amp is always on by design, and the fix is just
+  muting (which we already do).

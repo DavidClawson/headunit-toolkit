@@ -215,3 +215,42 @@ which is why the buttons colour-cycle when nothing sets them.
 - Cycle (`m` 0) and off (`m` FF) are echoed but didn't take effect reliably on the
   bench; a cycle time of 0 is echoed as 5. The middle `00 00` bytes are unknown
   (maybe brightness).
+
+## Amp standby and mute: what the stock app does (static, 2026-12-08)
+
+For [issue #3](https://github.com/DavidClawson/headunit-toolkit/issues/3): in
+our firmware the speaker amp stays powered with nothing playing. A pass over
+`init.axf` for anything that could put it into standby. Static only; nothing
+here was sent to the MCU.
+
+**The app has no amp command.** Nothing in its MCU traffic, GPIO keys or ACC
+handling looks like amp standby. So the MCU (or the hardware) almost certainly
+switches the amp itself.
+
+- **Mute is volume only.** `CSystemSetup_MuteOn` (`0xe91aabb0`) sets the main
+  volume to 0 (`SetMainVolume`, the BD3702 path). When the current source is
+  one the MCU owns (source state not 0, 1, 2 or 8: the DVD/TV class), it also
+  forwards the mute as internal key 266, which the key dispatcher
+  (`0xe918cde8`) sends as **`B0 [A0 00 00 00 00]`**. That's the MCU's own mute
+  for its sources, not an amp line.
+- **ACC arrives from the MCU** as event **`81 C2 [s]`** (handler `0xe918bfb0`
+  in the `0x81` table): `s = 0` logs `ACC OFF`, non-zero logs `ACC ON`. On ACC
+  OFF the app saves its state (radio, DAB `DabSave.bin`, settings) and opens
+  the `AccOff`/`Power` screen. It sends nothing amp-like.
+- **The GPIO keys don't cover it.** `front/back/left/rightPowerGpio`,
+  `radioPowerGpio` and `antPowerGpio` exist in the app, but this unit's
+  `Config.ini` sets none of them (only `usb0PowerGpio=318`,
+  `frontAuxSwitchGpio=319`, `radioResetGpio=105`).
+
+**Other commands this pass explained:**
+
+| Frame | Sent when | Call site |
+|---|---|---|
+| `B0 [96 01 00 00 00]` / `B0 [96 00 …]` | the phone-mirroring screen (`MainLinkMirrorAndroid.data`; log names "Apple/Android mirroring") is shown / hidden, when config field 812 is 2 | `0xe918e7c0` / `0xe918e7ce`, from `OnShow`/`OnHide` at `0xe915d7f6`, `0xe915d858` |
+| `BD [01]` / `BD [00]` | the Setup menu (`SetupMenu.data`) opens / closes | `0xe918e76a` / `0xe918e770` |
+| `BD [02]` | from the key dispatcher (`0xe918cf8c`); meaning unknown | |
+| `DA [01]` / `DA [00]` | a pair at `0xe91b3bc0` / `0xe91b3bcc`; meaning unknown | `0xe918e786` / `0xe918e7a4` |
+
+**Next step: measure it on the bench** (entry 2 in
+[`bench-queue.md`](bench-queue.md)): find the amp chip, then watch its
+standby and mute pins under stock and under ours.
