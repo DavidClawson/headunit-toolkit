@@ -47,6 +47,26 @@ Logical→physical mapping on this unit: `phys = (sector << 9) + 0xC000`
 the selector is a first-run step in our own firmware, so no vendor bytes are
 ever redistributed.
 
+## The install image (2026-12-08, untested)
+
+Give `mkupdate.py` our own boot0 (`tools/fel/boot0/boot0.img`) as `--boot0`
+and the image becomes the install: the updater writes our boot0 (the picker)
+at `0x0` and our two stages into the gaps. Stock's kernel, apps and `UDISK`
+aren't touched. `sim_flash.py` recognises our boot0 (`HUB0`) and checks
+exactly that:
+
+```sh
+make -C tools/fel/boot0 record STOCK=stock/nor/after.bin && make -C tools/fel/boot0
+python3 tools/webflash/mkupdate.py --stage1 tools/fel/dram/stage1.fw \
+    --stage2 tools/fel/dram/app2.s2 --boot0 tools/fel/boot0/boot0.img \
+    -o build/webflash/install/Update/LTTF133.img
+python3 tools/webflash/sim_flash.py build/webflash/install/Update/LTTF133.img stock/nor/after.bin
+```
+
+**Don't put this on a stick yet.** It depends on bench entries 5 (stick writes
+land on stock) and 6 (our boot0 starts stock and ours), then a flash test of
+our boot0 itself.
+
 ## Files
 
 - `sunxi_update.py` — the format library: CRC32, the `V*` word-sum, and

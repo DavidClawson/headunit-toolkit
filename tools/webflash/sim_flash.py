@@ -44,9 +44,15 @@ def main():
               "('Hal_malloc Fail'), NOTHING written. Add --boot0.")
         print("\nSIMULATION FAILED"); sys.exit(1)
     b0 = img.read(by_sub["1234567890BNOR_0"])
+    installs_boot0 = False
     flash_b0 = bytes(nor[0:0xC000])
     if b0 == flash_b0:
         print("boot0 (BNOR_0): matches flash -> 'Boot0 nothing change', skip (FEL window safe)")
+    elif b0[0x30:0x34] == b"HUB0":
+        # Our own boot0 (tools/fel/boot0): written verbatim (erase, write, read back).
+        print("boot0 (BNOR_0): our own boot0 (HUB0) -> updater writes it at 0x0 (the install)")
+        nor[0:len(b0)] = b0
+        installs_boot0 = True
     else:
         # The handler would WRITE this boot0 to 0x0. Model it, and flag it loudly.
         print("  WARN  boot0 (BNOR_0) DIFFERS from flash -> updater WOULD WRITE boot0 at 0x0")
@@ -93,6 +99,10 @@ def main():
         print(f"  {'OK ' if good else 'FAIL'}  {name} magic at {phys:#08x}: {got!r}")
 
     print()
+    if installs_boot0:
+        touched.append((0, len(b0)))
+        good = bytes(nor[0:len(b0)]) == b0; ok = ok and good
+        print(f"  {'OK ' if good else 'FAIL'}  our boot0 at 0x0 ({len(b0):#x} bytes)")
     def covered(i): return any(a <= i < b for a, b, *_ in touched)
     changed_outside = [i for i in range(N) if nor[i] != orig[i] and not covered(i)]
     if changed_outside:
@@ -101,8 +111,11 @@ def main():
     else:
         print(f"  OK   nothing outside our write windows changed")
     # Prove the things we must not disturb are intact (MINFS files end at 0xD1D8E9).
-    for lbl, lo, hi in (("boot0", 0x0, 0xC000), ("melis/uboot", 0x10000, 0x120000),
-                        ("MINFS files", 0x130000, 0xD1D8E9)):
+    keep = [("melis/uboot", 0x10000, 0x120000), ("MINFS files", 0x130000, 0xD1D8E9)]
+    if not installs_boot0:
+        keep.insert(0, ("boot0", 0x0, 0xC000))
+    keep.append(("boot0 data area", 0xC000, 0x10000))
+    for lbl, lo, hi in keep:
         same = nor[lo:hi] == orig[lo:hi]; ok = ok and same
         print(f"  {'OK ' if same else 'FAIL'}  {lbl} ({lo:#x}..{hi:#x}) preserved")
 
