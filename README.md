@@ -92,7 +92,7 @@ and [`docs/devlog.md`](docs/devlog.md). Since then it has a proper Radio page.
 **CarPlay works from our own code too** (wired, Nov 28; see the devlog). Still
 to come: CarPlay audio while our own screens are showing (muted for now), the
 microphone (found on the codec's MIC3, not wired in yet) for Siri and calls,
-saved settings, the amp's standby control, Android Auto, and wireless CarPlay
+the amp's standby control, Android Auto, and wireless CarPlay
 ([`docs/strategy.md`](docs/strategy.md)). Help is welcome:
 see the [open issues](https://github.com/DavidClawson/headunit-toolkit/issues).
 
