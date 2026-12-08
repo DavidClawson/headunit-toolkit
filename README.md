@@ -64,6 +64,12 @@ unit's own flash**:
 - **FM radio:** a Radio page (tune, seek, scan into a station list, favorites,
   signal meter, volume on the knob) driving the Si4730 tuner and BD3702 sound
   processor directly.
+- **Wired CarPlay:** plug in an iPhone and its CarPlay screen comes up on
+  our firmware, about 25 fps, with touch (taps, drags, pinch) and steady music
+  audio. Our own code runs the whole chain: USB role switch, iAP2 and
+  authentication, NCM networking, pairing and encryption, the session, and
+  H.264 decoding on the F133's hardware video engine. Home switches between
+  CarPlay and our screens; unplugging drops back to the radio.
 - **Boot selector:** a small patch to boot0 loads our image from NOR
   `0x120000`, checks it, and starts it under a watchdog.
 
@@ -81,8 +87,12 @@ hardware:
 **FM radio now plays from our own code.** The tuner (an Si4730) sits on an I2C
 bus the stock kernel bit-bangs in software (PG14/PB4), which is why it hid from
 every hardware scan. The story is in [issue #2](https://github.com/DavidClawson/headunit-toolkit/issues/2)
-and [`docs/devlog.md`](docs/devlog.md). Since then it has a proper Radio page. Still to come: saved settings, the
-amp's standby control, and CarPlay/Android Auto
+and [`docs/devlog.md`](docs/devlog.md). Since then it has a proper Radio page.
+
+**CarPlay works from our own code too** (wired, Nov 28; see the devlog). Still
+to come: CarPlay audio while our own screens are showing (muted for now), the
+microphone (found on the codec's MIC3, not wired in yet) for Siri and calls,
+the amp's standby control, Android Auto, and wireless CarPlay
 ([`docs/strategy.md`](docs/strategy.md)). Help is welcome:
 see the [open issues](https://github.com/DavidClawson/headunit-toolkit/issues).
 
@@ -150,7 +160,8 @@ user-facing menu text / translations — all **flash-and-go over USB**, no case
 opening, CarPlay/Android Auto preserved.
 
 **In progress / exploring (iterating in public):**
-- **Open firmware** (see above): a radio screen, amp control, then CarPlay/Android Auto on Melis.
+- **Open firmware** (see above): radio and wired CarPlay run; next are CarPlay
+  audio behind our screens, the microphone, amp control, then Android Auto.
 - Browser configurator — adding vendor-ZIP in/out and a menu-relabel &
   translation editor (the newly-validated lane).
 - Shareable engineer **config profiles** (`factory1.bin`) — decoding the format.
@@ -176,6 +187,8 @@ this is exactly the stage where real-hardware data is most valuable.
 | [`docs/boot-and-recovery.md`](docs/boot-and-recovery.md) | FEL recovery, the boot0 FEL window + boot selector (built and tested), NOR map |
 | [`docs/display.md`](docs/display.md) | open firmware: display, drawing, touch, vblank, event loop |
 | [`docs/mcu-protocol.md`](docs/mcu-protocol.md) | front-panel MCU (AB5301) UART protocol, keys, keep-alive, radio facade |
+| [`docs/carplay-usb.md`](docs/carplay-usb.md), [`carplay-iap2.md`](docs/carplay-iap2.md), [`carplay-pairing.md`](docs/carplay-pairing.md), [`carplay-session.md`](docs/carplay-session.md) | open firmware: wired CarPlay, from the USB role switch through pairing to the video session |
+| [`docs/video-decode.md`](docs/video-decode.md) | open firmware: H.264 decode on the F133's video engine |
 | [`tools/fel/README.md`](tools/fel/README.md) | FEL tools: running programs from RAM, flashing, I2C/UART probes |
 | [`docs/modding-workflow.md`](docs/modding-workflow.md) | versioned variants, bench unit, safety |
 | [`docs/lua-host.md`](docs/lua-host.md) | north-star design: an SD-card Lua scripting host (open app ecosystem) |
