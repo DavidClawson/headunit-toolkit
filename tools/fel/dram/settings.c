@@ -37,9 +37,11 @@ int settings_load(void)
 	spinor_init();
 	struct { uint32_t magic, version, len, crc; settings_t s; } b;
 	cfg = defaults;
+	/* a record may be shorter than settings_t (written before fields were added at the end):
+	   its fields load, the newer ones keep their defaults */
 	int bad = spinor_read(FW_SETTINGS, &b, sizeof b) || b.magic != MAGIC || b.version != VERSION ||
-	          b.len != sizeof b.s || b.crc != crc32(&b.s, sizeof b.s);
-	if (!bad) cfg = b.s;
+	          b.len < SETTINGS_V1_LEN || b.len > sizeof b.s || b.crc != crc32(&b.s, b.len);
+	if (!bad) memcpy(&cfg, &b.s, b.len);
 	if (cfg.vol < 1 || cfg.vol > 30) cfg.vol = defaults.vol;
 	if (cfg.freq < 8750 || cfg.freq > 10790) cfg.freq = defaults.freq;
 	saved = cfg;

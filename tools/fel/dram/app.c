@@ -9,6 +9,8 @@
  *   Radio page: see radio_ui.c (knob push switches the knob mode there; Back leaves)
  *   Bluetooth page: see bt_ui.c (knob = volume, push = play/pause; Back leaves)
  *   hold the status bar 3 s: reboot into stock firmware once (fw.c)
+ *   the power icon (right end of the status bar): standby. Backlight, key lights and sound
+ *   off, CarPlay hidden, Bluetooth off; any key or touch wakes it where it was
  *   Settings page: see settings_ui.c (button colour, brightness, reboot to
  *   stock, and the watchdog freeze test)
  *   iPhone on USB-A: CarPlay (carplay.c) takes the screen, touch and the F133 audio;
@@ -48,7 +50,8 @@ static struct {
 	char status[200];
 	uint32_t press_ms;   /* when the current press started */
 	int hold_fired;      /* the current press already counted as a hold */
-} st = { -1, 0, -1, 0, 0, 0, "", 0, 0 };
+	int power_down;      /* finger down on the power icon */
+} st = { -1, 0, -1, 0, 0, 0, "", 0, 0, 0 };
 
 #define BAR_H 64
 #define HOLD_MS 3000
@@ -61,6 +64,19 @@ static const uint32_t page_col[HOME_TILES] = { 0xd9480f, 0x1971c2, 0x2f9e44, 0x6
 
 static uint32_t now_ms(void) { return millis(); }
 
+/* the power icon: right end of the status bar; its touch area is wider than it looks */
+#define PWR_X (GW - 64)
+#define PWR_HIT_X (GW - 110)
+static int in_power(int x, int y) { return y < BAR_H && x >= PWR_HIT_X; }
+
+static void power_icon(uint32_t c)
+{
+	int cx = PWR_X + 20, cy = BAR_H / 2;
+	gfx_rring(cx - 15, cy - 15, 30, 30, 15, 4, c);     /* the ring */
+	gfx_fill(cx - 7, cy - 19, 14, 14, st.power_down == 1 ? 0x2b3a5c : 0x0b1222);   /* its gap at the top */
+	gfx_fill(cx - 2, cy - 19, 4, 18, c);                /* the stroke */
+}
+
 static void status_bar(void)
 {
 	gfx_fill(0, 0, GW, BAR_H, st.hold_t0 ? 0x5c1a1a : 0x0b1222);
@@ -69,9 +85,39 @@ static void status_bar(void)
 		char s[48], *p = str_cat(s, "keep holding: stock firmware in ");
 		p = str_u(p, (unsigned)st.hold_left); str_cat(p, " s");
 		gfx_text(GW - 32 - gfx_text_w(s, &font16x32, 1), 16, s, &font16x32, 1, 0xffffff);
-	} else
-		gfx_text(GW - 32 - gfx_text_w(fw_booted() ? "NOR" : "FEL", &font16x32, 1), 16,
-		         fw_booted() ? "NOR" : "FEL", &font16x32, 1, 0x8aa0c8);
+		return;
+	}
+	if (st.power_down == 1) gfx_rrect(PWR_X - 8, 6, 56, BAR_H - 12, 12, 0x2b3a5c);
+	power_icon(0xc8d4ec);
+	gfx_text(PWR_X - 24 - gfx_text_w(fw_booted() ? "NOR" : "FEL", &font16x32, 1), 16,
+	         fw_booted() ? "NOR" : "FEL", &font16x32, 1, 0x8aa0c8);
+}
+
+/* ---- standby: dark and quiet until any key or touch ---- */
+static int standby, sb_muted, sb_carplay;
+static uint32_t sb_since;
+static void standby_enter(void)
+{
+	if (standby) return;
+	standby = 1; sb_since = millis();
+	sb_muted = snd_muted;
+	snd_muted = 1; sound_apply();                       /* not saved: cfg.muted keeps the user's choice */
+	sb_carplay = 0;
+	display_brightness(0);
+	mcu_key_led(LED_OFF);
+	bt_policy(1, cfg.bt_manual);                        /* Bluetooth off while we sleep */
+	logf("app: standby\n");
+}
+static void standby_exit(void)
+{
+	if (!standby) return;
+	standby = 0;
+	display_brightness(cfg.bright ? cfg.bright : 10);
+	mcu_key_led(cfg.led);
+	snd_muted = sb_muted; sound_apply();
+	if (!cfg.bt_off) bt_policy(0, cfg.bt_manual);       /* back on; with auto-connect off, the 30 s window restarts */
+	if (sb_carplay && carplay_state() == CP_HIDDEN) carplay_show(1);
+	logf("app: awake after %u s\n", (millis() - sb_since) / 1000);
 }
 
 static void draw(void)
@@ -184,6 +230,11 @@ static int handle(const event *e)
 	case EV_TOUCH_DOWN:
 	case EV_TOUCH_MOVE: {
 		int on_bar = e->y < BAR_H;
+		if (e->type == EV_TOUCH_DOWN && in_power(e->x, e->y)) { st.power_down = 1; st.pressed = -1; return 1; }
+		if (st.power_down) {
+			int was = st.power_down; st.power_down = in_power(e->x, e->y) ? 1 : 2;   /* 2: slid off, still held */
+			return was != st.power_down;
+		}
 		if (on_bar && e->type == EV_TOUCH_DOWN) {
 			st.hold_t0 = e->ms ? e->ms : 1; st.hold_left = HOLD_MS / 1000; st.pressed = -1;
 			return 1;
@@ -209,6 +260,7 @@ static int handle(const event *e)
 		return 1;
 	}
 	case EV_TOUCH_UP:
+		if (st.power_down) { int go = st.power_down == 1; st.power_down = 0; if (go) standby_enter(); return 1; }
 		if (st.hold_t0) { st.hold_t0 = 0; return 1; }
 		if (st.pressed >= 0) {
 			if (home) { st.focus = st.pressed; st.page = st.pressed; open_page(); }
@@ -298,6 +350,7 @@ int main(void)
 	if (cfg.led < LED_PURPLE || cfg.led > LED_GREEN) cfg.led = LED_WHITE;   /* solid colours only */
 	mcu_key_led(cfg.led);
 	bt_init();
+	bt_policy(cfg.bt_off, cfg.bt_manual);              /* the module reconnects by itself: apply our switches */
 	if (audio_init()) logf("app: audio init failed\n");
 	else audio_up = 1;
 	int cpi = carplay_init();                          /* USB-A waits for an iPhone */
@@ -344,6 +397,17 @@ int main(void)
 				diff |= st.status[k] != 0; st.status[k] = 0;
 				if (diff) dirty = 1;                     /* a full redraw only when the line changed */
 			}
+			if (standby) {                               /* dark: wait for any key or touch */
+				if (cps == CP_VIDEO) { carplay_show(0); sb_carplay = 1; }   /* the phone came up while we slept: keep it hidden */
+				event e; int wake = 0;
+				while (input_next(&e)) if (e.type == EV_KEY || e.type == EV_TOUCH_UP) wake = 1;   /* the waking touch presses nothing */
+				radio_tick(); bt_poll(); bt_policy_tick();
+				if (!wake) { udelay(1000); continue; }
+				standby_exit();
+				st.pressed = -1; st.hold_t0 = 0;
+				dirty = 1;
+				continue;
+			}
 			if (cps == CP_VIDEO) {
 				event e;
 				while (input_next(&e)) {
@@ -364,7 +428,7 @@ int main(void)
 					cp_volume_overlay(1);
 				}
 				cp_volume_overlay(0);
-				radio_tick(); call_ui_tick(); bt_poll();
+				radio_tick(); call_ui_tick(); bt_poll(); bt_policy_tick();
 				continue;
 			}
 		}
@@ -405,6 +469,7 @@ int main(void)
 		{
 			static int was_playing;
 			dirty |= bt_poll() && (st.page == 1 || bt.call);
+			bt_policy_tick();
 			/* the phone started playing: follow it, unless the Radio page is open */
 			if (bt.playing && !was_playing && !bt.call && st.page != 0 && snd_input != SOUND_IN_BT) {
 				sound_input(SOUND_IN_BT);

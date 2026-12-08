@@ -149,3 +149,60 @@ log.
 **Known gap.** There is no echo cancellation. In a call, the far side may
 hear themselves through the speakers. Note how bad it is: that decides
 whether AEC comes next.
+
+---
+
+## 4. Standby, and control over Bluetooth auto-connect
+
+- **Branch / commit:** `carplay-net` (see the commit "Standby, and switches for Bluetooth and auto-connect")
+- **Status:** waiting for the bench (queued 2026-12-08)
+
+**Why.** The unit has no power button: it's on whenever it has power. And the
+Bluetooth module (WB020) keeps its own pairing list and reconnects the last
+phone by itself as soon as it powers up, whatever firmware runs. A phone near
+the car (say, in the garage) gets grabbed.
+
+**What changed.**
+- **Standby:** a power icon at the right end of the status bar (on our own
+  screens). Tap it: the backlight goes off (PWM duty 0), the key lights go off
+  (`LED_OFF`), sound mutes, and Bluetooth disconnects and switches off. Any
+  front-panel key or a touch wakes it where it was. The waking touch presses
+  nothing. If an iPhone is plugged in during standby, CarPlay stays hidden
+  until you wake the unit, then comes up.
+- **Bluetooth page, two saved switches:**
+  - **Bluetooth: on/off.** Off sends `AT#CD` (disconnect) then `AT#CB`. On
+    sends `AT#CA` then `AT#CC`. This is the stock app's on/off pair. `CA` is
+    only sent to undo our own `CB`, never at power-up.
+  - **Auto-connect: on/off.** With it off, a connection that appears within
+    30 s of power-up or a wake, without our asking, is the module's own
+    reconnect, so we drop it (`AT#CD`). Choosing "CAR BT" on the phone later
+    still connects. The Play button reads **Connect** when no phone is
+    connected (and so does the knob push).
+- Saved settings written by earlier builds still load. The new fields default
+  to Bluetooth on, auto-connect on.
+
+**Steps.**
+1. **Standby.** Tap the power icon. Check the screen, key lights and sound
+   are off and the supply current drops (note before/after). Press a key:
+   it wakes to the same page. Repeat, waking with a touch.
+2. **`CB` really is "off".** In standby, check the phone shows the car
+   disconnected, and that choosing "CAR BT" on the phone **fails**. Also check
+   the unit doesn't show up in the phone's Bluetooth device list as a new
+   device. If the phone can still connect, `CB` isn't "off" (perhaps it's
+   "leave pairing mode"): note what you see.
+3. **`CA` brings it back.** Wake the unit. With auto-connect on, the phone
+   reconnects within ~10 s.
+4. **Auto-connect off.** Turn it off, power-cycle the unit (bench supply).
+   The phone should connect briefly and then drop, or not at all. Then tap
+   **Connect**: it connects and stays. Power-cycle again, wait 40 s, then pick
+   "CAR BT" on the phone: it connects and stays.
+5. **Bluetooth off.** Turn it off, power-cycle: the phone must not connect at
+   all (not even briefly). Turn it on: it connects.
+6. **Settings kept.** Your earlier volume, station and favorites are still
+   there after flashing this build.
+
+**Pass.** All six as described. The interesting failures:
+- `CB`/`CA` do something else (step 2 or 3): then we try the stock app's
+  other pair, `MG`/`MH` (a toggle in its Bluetooth settings), next session.
+- The key lights stay on in standby: `LED_OFF` misbehaved on 2026-11-27;
+  note what the lights do.

@@ -86,9 +86,9 @@ static void backlight_on(void)
 #define PWM_PERIOD 1200u
 void display_brightness(int level)
 {
-	if (level < 1) level = 1;
+	if (level < 0) level = 0;
 	if (level > 10) level = 10;
-	unsigned duty = PWM_PERIOD * (unsigned)(level * 10 - 3) / 100u;     /* 7 % .. 97 % */
+	unsigned duty = level ? PWM_PERIOD * (unsigned)(level * 10 - 3) / 100u : 0;   /* 7 % .. 97 %; 0 = dark (standby) */
 	wr32(0x020017AC, rd32(0x020017AC) | 1u | (1u << 16));               /* PWM bus gate, out of reset */
 	wr32(PWM + 0x2C, 0);                                                /* pair 6/7: 24 MHz crystal, /1 */
 	wr32(PWM + 0x40, (rd32(PWM + 0x40) | (1u << 7)) & ~(1u << 23));     /* ch7 clock on, no bypass */
