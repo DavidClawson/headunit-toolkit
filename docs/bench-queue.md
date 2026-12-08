@@ -229,7 +229,7 @@ own, so the updater skips it):
 
 ```sh
 make -C tools/fel/dram stage1.fw app2.s2
-head -c 49152 stock/nor/after.bin > build/webflash/boot0-stock.bin
+mkdir -p build/webflash && head -c 49152 stock/nor/after.bin > build/webflash/boot0-stock.bin
 python3 tools/webflash/mkupdate.py --stage1 tools/fel/dram/stage1.fw \
     --stage2 tools/fel/dram/app2.s2 --boot0 build/webflash/boot0-stock.bin \
     -o build/webflash/ours/Update/LTTF133.img
