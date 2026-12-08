@@ -130,9 +130,9 @@ Other `KK` in the table (not on this panel, likely steering-wheel/IR paths):
 key sends nothing extra.
 
 **Home, found (2026-11-28).** Home arrives as an ordinary `B2` key frame with
-`KK = 09` (app key ID 17). The earlier sniffs heard nothing from it; with our
-firmware running the full MCU start-up and keep-alive (`mcu_start`), it shows
-up like any other key. The knob push came in as `02` that day, not `01`; our
+`KK = 09` (app key ID 17). Why the earlier sniffs heard nothing isn't pinned
+down. The likely difference: they sent at most `A0`, while our firmware runs the
+app's whole start-up list and answers the keep-alive (`mcu_start`). The knob push came in as `02` that day, not `01`; our
 firmware treats both as the knob. The phone key sends nothing while CarPlay is
 up. See [`devlog.md`](devlog.md), 2026-11-28 (afternoon).
 
