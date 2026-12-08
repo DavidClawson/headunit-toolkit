@@ -1775,7 +1775,6 @@ static void on_audio_udp(int dp, const uint8_t *d, int n)
 		int16_t r = aud[a].ch == 2 ? (int16_t)(p[2] << 8 | p[3]) : l;
 		lr[2 * i] = l; lr[2 * i + 1] = r;
 	}
-	if (cp_hidden) return;                               /* our screens are silent: CarPlay audio waits */
 	audio_stream_write(a, lr, frames);
 }
 
@@ -2027,6 +2026,7 @@ static void status(void)
 		p = str_cat(p, " sync "); p = str_u(p, n_t211_in); *p++ = '/'; p = str_u(p, n_t210_out); *p = 0;
 		p = str_cat(p, " fb "); p = str_u(p, (uint32_t)n_feedback);
 		p = str_cat(p, " out "); p = str_u(p, audio_stats.frames / 48000); p = str_cat(p, "s under "); p = str_u(p, audio_stats.underruns);
+		p = str_cat(p, " gap "); p = str_u(p, audio_stats.max_gap_ms); p = str_cat(p, "ms");
 		p = str_cat(p, "  touch "); p = str_u(p, n_touch); p = str_cat(p, "/"); p = str_u(p, n_hid);
 		{ int k = req_log_n > 28 ? req_log_n - 28 : 0; p = str_cat(p, "  "); p = str_cat(p, req_log + k); }
 		if (n_hid_drop) { p = str_cat(p, " drop "); p = str_u(p, n_hid_drop); }
@@ -2256,8 +2256,7 @@ void carplay_show(int on)
 {
 	if (!on) {
 		if (cp_hidden || !vid_have) return;
-		cp_hidden = 1;
-		for (int i = 0; i < AUDIO_STREAMS; i++) audio_stream_reset(i);   /* silent behind our UI */
+		cp_hidden = 1;                                   /* audio keeps playing behind our UI */
 		if (video_on) { video_layers_down(); video_on = 0; }
 		if (touch_down[0] || touch_down[1]) {            /* lift any finger the phone thinks is down */
 			uint8_t rep[12] = { 0 }; rep[6] = 1; hid_send(rep);

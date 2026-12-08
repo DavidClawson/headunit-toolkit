@@ -102,7 +102,7 @@ static void draw(void)
 	}
 	if (bt.call) call_ui_draw(st.pressed);
 	const char *note = carplay_state() == CP_CONNECTING ? "iPhone: starting CarPlay..." : st.page == 0 ? radio_note() : 0;
-	if (!note && carplay_state() == CP_HIDDEN && st.page < 0) note = "CarPlay muted: press home to return";
+	if (!note && carplay_state() == CP_HIDDEN && st.page < 0) note = "CarPlay: press home to return";
 	if (now_ms() < st.banner_until || note) {
 		gfx_rrect(340, 160, 600, 90, 30, 0x2b8a3e);
 		const char *b = note ? note : "Phone key";
@@ -278,6 +278,9 @@ void on_trap(void)
 __asm__(".align 4\n app_trap_entry:\n la sp, __stack_top\n call on_trap\n 1: j 1b\n");
 extern char app_trap_entry[];
 
+static int audio_up;
+void display_idle(void) { if (audio_up) audio_service(); }   /* the vblank wait keeps the ring topped up */
+
 int main(void)
 {
 	log_reset();
@@ -296,6 +299,7 @@ int main(void)
 	mcu_key_led(cfg.led);
 	bt_init();
 	if (audio_init()) logf("app: audio init failed\n");
+	else audio_up = 1;
 	int cpi = carplay_init();                          /* USB-A waits for an iPhone */
 	/* resume the last source, on its page (Back goes home) */
 	st.page = st.focus = cfg.source == SRC_BT ? 1 : 0;
@@ -324,7 +328,7 @@ int main(void)
 			if (cps != cp_prev) {
 				logf("app: carplay %d -> %d\n", cp_prev, cps);
 				int was_cp = cp_prev == CP_VIDEO || cp_prev == CP_HIDDEN, is_cp = cps == CP_VIDEO || cps == CP_HIDDEN;
-				if (cps == CP_VIDEO) { input_touch_pause(1); if (!was_cp) in_before = snd_input; sound_input(SOUND_IN_F133); }
+				if (cps == CP_VIDEO) { input_touch_pause(1); if (!was_cp) { in_before = snd_input; audio_stats.max_gap_ms = 0; } sound_input(SOUND_IN_F133); }   /* the gap stat counts from CarPlay's start */
 				if (cp_prev == CP_VIDEO) input_touch_pause(0);
 				if (cps == CP_HIDDEN) { st.page = -1; st.pressed = -1; }   /* home: our home screen */
 				if (was_cp && !is_cp) sound_input(in_before);   /* the phone went: back to what played before */

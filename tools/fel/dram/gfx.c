@@ -85,10 +85,21 @@ uint32_t gfx_mix(uint32_t a, uint32_t b, unsigned t)
 	return o;
 }
 
+/* Column by column, in the buffer's own order: one colour per screen row, computed once.
+   (Row by row, every pixel of a 1280-wide row lands in a different cache line: a full-screen
+   gradient took long enough to starve the audio ring.) */
 void gfx_vgrad(int x, int y, int w, int h, uint32_t top, uint32_t bottom)
 {
-	for (int j = 0; j < h; j++)
-		gfx_fill(x, y + j, w, 1, gfx_mix(top, bottom, h > 1 ? (unsigned)(j * 256 / (h - 1)) : 0));
+	static uint32_t c[GH];                       /* by screen row */
+	int j0 = y < 0 ? -y : 0, j1 = y + h > GH ? GH - y : h;
+	if (x < 0) { w += x; x = 0; }
+	if (x + w > GW) w = GW - x;
+	if (w <= 0 || j1 <= j0) return;
+	for (int j = j0; j < j1; j++) c[y + j] = gfx_mix(top, bottom, h > 1 ? (unsigned)(j * 256 / (h - 1)) : 0);
+	for (int sx = x; sx < x + w; sx++) {
+		uint32_t *p = col(sx, y + j1 - 1);       /* screen rows bottom to top */
+		for (int sy = y + j1 - 1; sy >= y + j0; sy--) *p++ = c[sy];
+	}
 }
 
 int gfx_text_w(const char *s, const font_t *f, int scale)

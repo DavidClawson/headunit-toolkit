@@ -119,12 +119,17 @@ int display_up(uint32_t fb)
 /* TCON0 TRI_FINISH (GINT0 bit 11): set when the TCON finishes sending a frame
    to the DSI controller, i.e. the start of vertical blanking. Linux's DSI path
    uses the same flag. Write 0 to clear. */
+/* called while waiting for vblank: a program can keep its audio ring topped up */
+__attribute__((weak)) void display_idle(void) {}
+
 int display_vblank_wait(void)
 {
 	wr32(TCON + 0x04, rd32(TCON + 0x04) & ~(1u << 11));
 	uint32_t t0 = ticks();
-	while (!(rd32(TCON + 0x04) & (1u << 11)))
+	while (!(rd32(TCON + 0x04) & (1u << 11))) {
+		display_idle();
 		if (ticks() - t0 > 50000u * TICKS_PER_US) return -1;
+	}
 	return 0;
 }
 
