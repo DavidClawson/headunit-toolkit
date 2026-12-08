@@ -279,3 +279,123 @@ and the uninstall both work on a stock unit, and the blocker was our
 conversion. **If step 3 or 4 writes nothing on exact stock,** the blocker is
 elsewhere (the next instrument is the serial console). Note the screen text
 and timing either way.
+
+---
+
+## 6. Our own boot0, over FEL (nothing written to the flash)
+
+- **Branch / commit:** `boot-picker` (see the PR)
+- **Status:** waiting for the bench (queued 2026-12-08)
+- **Needs:** the bench unit as it is today (patched stock boot0, FEL window),
+  the USB cable for FEL. No clip needed: nothing is written.
+
+**What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
+boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM
+itself, then picks ours or stock, and for stock does what stock boot0 does
+([`boot0-handoff.md`](boot0-handoff.md)). Here it runs from SRAM under FEL, so
+each step is tried without touching the flash. Run each step from a **fresh
+catch without `xfel ddr`**: `tools/fel/fel-catch.sh`, then power-cycle.
+
+**Build.**
+
+```sh
+make -C tools/fel/boot0 record STOCK=stock/nor/after.bin
+make -C tools/fel/boot0
+tools/fel/boot0/test/run_host.sh stock/nor/after.bin   # the two lines must match
+```
+
+**Steps.**
+1. **`tools/fel/boot0-try.sh test`.** Expect a log ending like:
+   ```
+   DRAM 64 MB, ... ms
+   stock: package 110000 bytes, 2 items, ... ms
+   stock: item 0 'melis-lzma' at 400, fef76 bytes
+   stock: unpacked 2240328 bytes in ... ms (res 0, status 1)
+   stock: item 1 'melis-config' at ff400, e800 bytes
+   stock: header record written
+   test: result 0
+   ```
+   Note the times. If it hangs, power-cycle (nothing was written) and run
+   `boot0-try.sh log` after the next catch only if the unit wasn't
+   power-cycled (the log is in SRAM). If DRAM fails, the log says so.
+2. **`boot0-try.sh stock`** (fresh catch). The stock UI comes up. Check the
+   radio plays, Settings opens, and CarPlay starts with the iPhone. **This is
+   the step that matters:** stock started by our code. Note the time from the
+   command to the stock UI, and anything odd.
+3. **`boot0-try.sh ours`** (fresh catch). Our firmware comes up from the flash
+   (stage one, then stage two) and runs normally for a minute (the watchdog is
+   armed, so a hang would reset the unit).
+4. **`boot0-try.sh pick`** (fresh catch): ours. Then catch again and set the
+   firmware's "stock once" flag first:
+   `~/src/xfel/xfel write32 0x07090114 0x57C0B007`, then `boot0-try.sh pick`:
+   stock.
+
+**Pass.** All four. Then the next entry writes `boot0.img` to the flash (the
+FEL window and the power-up path can only be tested there), with
+`boot0-write.sh` taught to accept it.
+
+**Interesting failures.**
+- Step 1 hangs in DRAM init: the U-Boot driver and stock's settings disagree
+  somewhere. The log shows how far it got.
+- Step 2 shows "hardware error" or stops at the splash: the handoff misses
+  something stock boot0 sets (clocks are the first suspect; see the unknowns
+  in `boot0-handoff.md`).
+
+## 7. Back up the flash to a USB stick, from our firmware
+
+- **Branch / commit:** `boot-picker` (see the PR)
+- **Status:** waiting for the bench (queued 2026-12-08)
+- **Needs:** the bench unit with stage two written the usual way
+  (`tools/fel/s2-write.sh`), a FAT32 USB stick with 17 MB free (the install
+  stick is the real case: it still holds `Update/LTTF133.img`), the clip for a
+  before/after read if wanted. The unit's flash isn't written except the
+  settings sector, which is written on every boot anyway.
+
+**What changed.** After a stick install the user's stick is still in the
+USB-A port at the first boot. Our firmware now copies the whole 16 MB flash
+onto it as `FLASH00.BIN` (then `FLASH01.BIN`, ...) before anything else uses
+the port. New code: `usbms.c` (USB host mass storage: Bulk-Only, SCSI
+READ/WRITE(10)), `fat32w.c` (adds one new file, contiguous, read back and
+CRC-checked before the folder entry is written: existing files are never
+touched), `backup.c` (the screen). It runs by itself on the first three boots
+that find no backup (counted before each try, so a crash can't repeat
+forever, and before `fw_boot_ok()`, so a hang lets the next boot go to stock),
+and any time from **Settings → Back up to USB**.
+
+What's in the copy: everything, as it stands after the install, so our boot0
+at 0x0 rather than stock's; the rest is the unit's own (the 0xC000 data area,
+UDISK with stock's settings). With the user's `LTTF133.img` that's a full
+restore of this unit.
+
+**Tested on the Mac.** `tools/fel/dram/test/fat32w_check.sh`: images from
+`newfs_msdos`, superfloppy and MBR-partitioned, 512 B to 32 KB clusters, files
+already present; the file reads back identical through mtools and
+`fsck_msdos` finds nothing. FAT16, a full stick and a blank one are refused
+with the image unchanged. The USB side has never run.
+
+**Steps.**
+1. `make -C tools/fel/dram app2.s2`, `tools/fel/s2-write.sh`. Power-cycle
+   **with the stick in the USB-A port**. Expect "Backing up the flash to the
+   USB stick", a bar that fills twice (copy, then check), then "Flash backed
+   up: Saved FLASH00.BIN", with a CRC-32 and the time. Note the time.
+2. On the Mac: `crc32 FLASH00.BIN` matches the screen, and
+   `cmp FLASH00.BIN <a clip read taken now>` is identical (if the clip is at
+   hand; otherwise compare 0x10000.. against `stock/nor/after.bin`, which
+   should match except stage one, stage two and settings).
+   `fsck_msdos -n` on the stick is clean; `Update/LTTF133.img` is unchanged.
+3. Power-cycle again with the stick in: no backup this time (done).
+   Settings → Back up to USB: `FLASH01.BIN`.
+4. Settings → Back up to USB with no stick: "no USB stick" after 10 s; then
+   with the iPhone connected: "Unplug the iPhone first". CarPlay still starts
+   after each.
+
+**Pass.** Steps 1–4, and CarPlay works afterwards without a power cycle.
+
+**Interesting failures.**
+- "no device descriptor": `usbms.c` writes the endpoint-0 speed register at
+  0x8C (Linux's sunxi layout); `carplay.c` writes 0x8A, which works for the
+  iPhone. If enumeration fails here but works for CarPlay, try 0x8A.
+- "write failed" after a while: a stick that's slow to program (each packet
+  may NAK for 5 s). The log line has the SCSI result.
+- It hangs: the watchdog resets into stock (not ours) once; the next boot
+  tries again, three times at most.

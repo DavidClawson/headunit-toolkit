@@ -35,6 +35,7 @@
 #include "audio.h"
 #include "tuner.h"
 #include "carplay.h"
+#include "backup.h"
 
 #ifndef SECONDS
 #define SECONDS 60
@@ -357,6 +358,13 @@ int main(void)
 	/* resume the last source, on its page (Back goes home) */
 	st.page = st.focus = cfg.source == SRC_BT ? 1 : 0;
 	open_page();
+	/* the first boots after the stick install: copy the flash to the stick still in the port.
+	   Before fw_boot_ok(), so a hang here leaves TRYING set and the next boot is stock */
+	if (nor && !cfg.backed_up && cfg.backup_tries < BACKUP_AUTO_TRIES) {
+		cfg.backup_tries++;
+		settings_save_now();                           /* counted before trying: a crash here can't repeat forever */
+		backup_run(1);
+	}
 	fw_boot_ok();                                      /* up: the selector's watchdog can stand down */
 	str_cat(st.status, ti ? "touch not answering; keys only" : "ready: touch a tile or turn the knob");
 	logf("app: input_init %d, carplay_init %d, %s; mhcr %x -> %x\n", ti, cpi, nor ? "booted from NOR" : "under FEL", mhcr0, mhcr());

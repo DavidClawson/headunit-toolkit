@@ -55,6 +55,12 @@ int settings_tick(void)
 	if (same(&cfg, &saved)) { pending = 0; return 0; }
 	if (!pending) { pending = 1; changed_ms = millis(); return 0; }
 	if (millis() - changed_ms < DELAY_MS) return 0;
+	settings_save_now();
+	return 1;
+}
+
+int settings_save_now(void)
+{
 	struct { uint32_t magic, version, len, crc; settings_t s; } b = { MAGIC, VERSION, sizeof cfg, crc32(&cfg, sizeof cfg), cfg };
 	uint32_t t0 = millis();
 	int e = spinor_settings_erase();
@@ -62,5 +68,5 @@ int settings_tick(void)
 	logf("settings: saved (err %d, %u ms)\n", e, millis() - t0);
 	saved = cfg;               /* even on error: don't hammer the flash; it retries on the next change */
 	pending = 0;
-	return 1;
+	return e;
 }

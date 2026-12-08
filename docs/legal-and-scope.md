@@ -37,6 +37,19 @@ blobs.
   from their own firmware and splice into their own modded Melis build, all
   locally) is the LineageOS-style pattern and is plausibly OK — but it depends
   on the EULA, and such a helper must *never* ship the blobs itself.
+- **The boot0 header record** (`docs/boot0-handoff.md`). Stock Melis checks
+  an 8-byte record that stock boot0 hands it, compared against the chip's ID
+  fuses. Our own boot0 (`tools/fel/boot0`) has to hand over the same bytes for
+  stock to keep running on the unit it came with. The repository doesn't carry
+  them: `mkrecord.py` takes them from the user's own backup or image at build
+  time. Whether a *published* stick image may contain them (they're 8 bytes of
+  configuration, the same on every unit, and the check exists to tie the
+  software to the chip it already runs on) is open, and the main question to
+  settle before publishing a ready-made install image. **The supported route
+  (decided 2026-12-08):** the user gets `LTTF133.img` from the manufacturer
+  (who has been responsive about sending it), and
+  `tools/webflash/mkinstall.py` builds the stick on their own computer, taking
+  the record from their copy. We publish no install image.
 
 ## What this means for goals
 

@@ -8,7 +8,10 @@ into the unused NOR gaps:
     stage one (HUFW)  -> phys 0x120000  (inside the 'bootA' region, a blank gap)
     stage two (HUS2)  -> phys 0xD20000  (inside 'ROOTFS', the unused MINFS tail)
 
-It does NOT ship or modify boot0: installing the selector is left to a first-run
+Its boot0 item is either the unit's current boot0 (the updater then skips it:
+the bench test, docs/bench-queue.md entry 5) or our own boot0
+(tools/fel/boot0/boot0.img, the install: the picker, written verbatim).
+It never ships a vendor boot0. (Older note: installing the selector was left to a first-run
 step in our own firmware, so no vendor bytes are ever redistributed.
 
     python3 tools/webflash/mkupdate.py \
@@ -61,6 +64,9 @@ def main():
         sys.exit(f"{a.boot0}: not a boot0 image (no eGON.BT0 header)")
     if len(b0) != 0xC000:
         sys.exit(f"{a.boot0}: expected 0xC000 (48 KB), got {len(b0):#x}")
+    print("boot0 item: " + ("our own boot0 (HUB0): this image INSTALLS the picker"
+                            if b0[0x30:0x34] == b"HUB0" else
+                            "a stock boot0: the updater skips it if it matches the unit's"))
 
     items = []
     # Version gate bypass.
@@ -68,9 +74,9 @@ def main():
 
     # Boot0 item: REQUIRED. The worker's step 4 (Boot0) runs before the GPT write
     # and the payload writes; a missing BNOR_0 item makes it malloc(0)->NULL and
-    # abort the whole update ("Hal_malloc Fail"). We pass the unit's current boot0
-    # so the handler's add-sum compare matches flash -> "Boot0 nothing change" ->
-    # it skips the write and moves on. boot0 (and our FEL window) stay intact.
+    # abort the whole update ("Hal_malloc Fail"). With the unit's current boot0
+    # the add-sum compare matches flash -> "Boot0 nothing change" -> skipped.
+    # With our own boot0 it differs -> erase, write, read back (docs/boot0-handoff.md).
     items.append(su.Item("12345678", "1234567890BNOR_0", "boot0.fex", b0))
 
     # Our two payloads + their verify words (LE u32 word sum).
