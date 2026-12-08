@@ -47,7 +47,25 @@ Logical→physical mapping on this unit: `phys = (sector << 9) + 0xC000`
 the selector is a first-run step in our own firmware, so no vendor bytes are
 ever redistributed.
 
-## The install image (2026-12-08, untested)
+## One command: `mkinstall.py` (2026-12-08, untested)
+
+```sh
+python3 tools/webflash/mkinstall.py <LTTF133.img from the manufacturer>
+```
+
+From the company's own image it takes only the 8-byte header record our boot0
+needs, checks this firmware version leaves the areas we use empty, builds
+everything, simulates the updater, and writes two stick folders under
+`build/install/`: **`install/`** (our boot0, stage one, stage two) and
+**`uninstall/`** (your image, unchanged: the full return to stock, bootloader
+included). Nothing of the vendor's is in anything we publish; each user brings
+their own copy.
+
+Not yet tested: uninstalling from a unit that runs our boot0 (stock started
+through our boot0, then a stock stick). On 2026-12-02 stick writes failed on
+the converted bench unit; entry 5 finds out whether that was the conversion.
+
+## The install image, by hand
 
 Give `mkupdate.py` our own boot0 (`tools/fel/boot0/boot0.img`) as `--boot0`
 and the image becomes the install: the updater writes our boot0 (the picker)
