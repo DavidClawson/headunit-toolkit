@@ -213,6 +213,45 @@ Still open: **whether the SID is family-constant.** Compare the in-car unit's
 for the family) and the derivation is a formality; if it differs, the record is
 per-chip and the hash *must* be reversed.
 
+## U1 cracked + Phase 2 implemented (2026-12-08)
+
+**The crack.** The Xuantie-900 toolchain (T-Head's official binutils) decodes the
+custom-0 instructions — but only when the ISA is in the ELF attributes. Raw-binary
+mode shows `.insn`; assembling the check bytes with `riscv64-unknown-elf-gcc
+-mcpu=c906` stamps `xtheadmemidx`/`xtheadbb`/… into `.riscv.attributes`, and then
+`objdump -D` decodes them (`th.lrbu`, `th.srb`, `th.extu`, …). Unpack via
+[`tools/re/melis_check.py`](../tools/re/melis_check.py); the ELF-attribute step is
+a few lines on any Linux x86 box.
+
+**The algorithm.** The check XORs a 16-byte rodata buffer in Melis (call it K) and
+compares `record[+40+i]` against the bytes of SID `0x03006200` XOR K:
+
+- `record[+40] = ((SID[0x200] >> 8) & 0xFF) ^ K`
+- `record[+41] = ( SID[0x200]        & 0xFF) ^ K`
+- structural: `[+36]=00  [+37]=52 (type 5, count 2)  [+38..39]="AW"  [+42..43]=00`
+- K = XOR of the 16 bytes at Melis `0x4000b8f8` (= `0xe9` in this firmware)
+
+The gate is `th.extu` of SID `0x200`[15:0]; error-4 is `th.extu` of SID `0x2e0`[31:24].
+
+**Verified.** Bench SID `0x200` = `0x93407400`, K = `0xe9` → record
+`00 52 41 57 9d e9 00 00`, byte-identical to `record.h`. K is confirmed
+*independently* (the rodata XOR), not back-solved from the record.
+
+**Phase 2 — implemented.** [`tools/fel/boot0/main.c`](../tools/fel/boot0/main.c)
+now derives the record at runtime (`derive_record()`): it reads SID from `0x03006200`
+and the buffer from the already-unpacked Melis, computes the record, and writes it to
+the header before the jump. **boot0 carries no vendor bytes** — `record.h` is now
+optional (dropped from the build's HDR list). Builds clean.
+
+**Bench finding — the DRAM blocker.** First hardware run of boot0 (`boot0-try.sh
+test`): clocks come up (`DRAM CLK = 528 MHz`), but the U-Boot D1 driver's
+`auto_scan_dram_config` FAILS ("auto scan dram rank & width failed", DRAM 0 MB).
+boot0 returns cleanly (unit safe in FEL, nothing written) *before* reaching the
+derivation. This is a boot0 bug (bench-queue entry 6 — boot0 was never hardware-run),
+**not** a derivation problem. xfel's fixed-parameter `ddr f133` works on this unit, so
+the fix is to hand boot0's driver the known `dram_para` instead of auto-scanning. The
+end-to-end hardware proof of the record derivation is blocked on it.
+
 ## Recovery ladder — the honest "can't brick" picture
 
 | Tier | Recovery | Works when… | Needs |
@@ -257,9 +296,9 @@ hosting or shipping that version's IMG is **not**. The list aggregates the
 ## Status
 
 - [ ] Phase 0 — version check + backup source decided
-- [~] Phase 1 — *in progress:* check logic, SID getters and the "tail is a runtime
-  XOR hash, not a constant" result are mapped (see findings above). Remaining:
-  crack the T-Head hash (static) or confirm the transform with `xfel sid` (bench).
-- [ ] Phase 2 — Option 2 boot0 builds, stock boots on restored bench
+- [x] Phase 1 — U1 cracked: record algorithm reversed + verified against the bench
+  record (Xuantie objdump via the ELF-attribute trick — see "U1 cracked" above)
+- [~] Phase 2 — `derive_record()` implemented in boot0 + builds clean; hardware
+  verify blocked by boot0's DRAM auto-scan bug (bench-queue entry 6)
 - [ ] Phase 3 — in-car stick install + recovery rehearsal
 - [ ] Phase 4 — community tester #1 recruited, first list row added

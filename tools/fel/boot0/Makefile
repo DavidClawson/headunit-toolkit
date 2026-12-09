@@ -1,5 +1,8 @@
-# Our own boot0 (README.md). Needs riscv64-elf-gcc, and record.h from your
-# unit's stock boot0: make record STOCK=../../../stock/nor/after.bin
+# Our own boot0 (README.md). Needs riscv64-elf-gcc. The header record is derived
+# at runtime from the chip's SID fuse + a buffer in the unpacked firmware, so no
+# vendor bytes are baked in and record.h is no longer required. (`make record`
+# still works — only for cross-checking the derivation against your unit's stock
+# boot0 during development.)
 CROSS ?= riscv64-elf-
 CFLAGS = -march=rv64gc_zicsr -mabi=lp64d -mcmodel=medany -Os -ffreestanding \
          -fno-builtin -nostdlib -nostartfiles -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -fno-tree-loop-distribute-patterns \

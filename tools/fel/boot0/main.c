@@ -20,7 +20,6 @@
 #include "../dram/spinor.h"
 #include "../bootsel/fwboot.h"
 #include "boot0.h"
-#include "record.h"
 #include "third_party/lzma/LzmaDec.h"
 
 extern volatile uint32_t boot0_args;
@@ -127,6 +126,27 @@ static int item_is(const uint8_t *e, const char *name)
 	return 0;
 }
 
+#define SID_BASE      0x03006200u   /* chip Security-ID fuse — the record check's getter1 */
+#define CHECK_BUF_OFF 0xb8f8u       /* Melis rodata buffer the check XORs into K — version-specific */
+
+/* Derive the 8-byte header record stock Melis checks, at runtime, from the chip's
+ * own SID fuse and a 16-byte rodata buffer inside the unpacked Melis — so boot0
+ * bakes in no vendor bytes. The check compares record[+40+i] against SID[0x200]'s
+ * bytes XOR K, where K is the XOR of that buffer. Layout (docs/standalone-install-tests.md):
+ *   [+36]=00  [+37]=52 (type 5, count 2)  [+38..39]="AW"  [+40..41]=SID^K  [+42..43]=00
+ */
+static void derive_record(uint8_t rec[8], uint32_t sid, const uint8_t buf[16])
+{
+	uint8_t k = 0;
+	for (int i = 0; i < 16; i++) k ^= buf[i];
+	rec[0] = 0x00;
+	rec[1] = 0x52;
+	rec[2] = 0x41; rec[3] = 0x57;                    /* "AW" */
+	rec[4] = (uint8_t)(((sid >> 8) & 0xFF) ^ k);     /* [+40] = SID[15:8] ^ K */
+	rec[5] = (uint8_t)((sid & 0xFF) ^ k);            /* [+41] = SID[7:0]  ^ K */
+	rec[6] = 0x00; rec[7] = 0x00;
+}
+
 static int load_stock(void)
 {
 	uint32_t t0 = millis();
@@ -175,11 +195,17 @@ static int load_stock(void)
 	if (!have_melis) { logf("stock: no melis item\n"); return B0_E_ITEM; }
 	if (!have_cfg) logf("stock: no melis-config item\n");
 
-	/* the header record (docs/boot0-handoff.md): stock boot0 copies it from its own header */
+	/* header record, derived at runtime (docs/standalone-install-tests.md): stock Melis
+	 * checks record[+40..41] against SID[0x200]'s bytes XOR K. Read both from the chip and
+	 * the unpacked firmware — boot0 carries no vendor bytes. */
 	const char *m = (const char *)(uintptr_t)(MELIS_LOAD + 4);
 	if (m[0] == 'o' && m[1] == 'p' && m[2] == 'e' && m[3] == 'n' && m[4] == 's' && m[5] == 'b' && m[6] == 'i') {
-		memcpy((void *)(uintptr_t)(MELIS_LOAD + 36), boot0_record, 8);
-		logf("stock: header record written\n");
+		uint32_t sid = rd32(SID_BASE);
+		uint8_t rec[8];
+		derive_record(rec, sid, (const uint8_t *)(uintptr_t)(MELIS_LOAD + CHECK_BUF_OFF));
+		memcpy((void *)(uintptr_t)(MELIS_LOAD + 36), rec, 8);
+		logf("stock: record derived sid=%08x -> %02x%02x%02x%02x%02x%02x%02x%02x\n",
+		     (unsigned)sid, rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7]);
 	}
 	logf("stock: ready in %u ms\n", millis() - t0);
 	return B0_OK;
