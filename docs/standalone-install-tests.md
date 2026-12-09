@@ -193,6 +193,26 @@ Either path is bounded: only 4 tail bytes are unknown, and the check **fails
 safe** (a wrong tail → "hardware error 3" → recoverable through the FEL window,
 not a brick).
 
+### Bench session 2026-12-08 — SID read, simple-crack refuted
+
+FEL-caught the bench unit through the boot0 window (`fel-catch.sh`) and read the
+fuses:
+
+- `0x03006200` = `93407400 cc004814 0104551c 18791997` (four words)
+- `0x030062e0` = `00000000` (the error-4 precondition holds — stock boots)
+
+`crack_record.py --sid 93407400cc0048140104551c18791997 --tail 9de90000`:
+**no simple transform matched** (byte/word XOR, CRC32, byte-sum, direct copy).
+The tail is a non-trivial **T-Head hash**, as the `.insn` loop indicated — the
+offline simple-guess route is refuted. Cracking U1 now needs those T-Head
+custom-0 instructions decoded (static path: the Allwinner D1 SDK objdump with
+XThead, or a Ghidra T-Head spec).
+
+Still open: **whether the SID is family-constant.** Compare the in-car unit's
+`0x03006200` — if it matches `93407400 …`, the record is universal (a constant
+for the family) and the derivation is a formality; if it differs, the record is
+per-chip and the hash *must* be reversed.
+
 ## Recovery ladder — the honest "can't brick" picture
 
 | Tier | Recovery | Works when… | Needs |
