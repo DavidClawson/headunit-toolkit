@@ -14,6 +14,11 @@ samples/*.jpg
 samples/*.png
 out/
 parts/
+# Vendor-derived DRAM HAL, assembled from a local xfel checkout's mctl_hal.S with
+# the Xuantie toolchain (see tools/fel/boot0/Makefile and dram_hal.c). Not
+# redistributable; both the source and the object are built/copied locally.
+tools/fel/boot0/third_party/dram/mctl_hal.S
+tools/fel/boot0/third_party/dram/mctl_hal.o
 
 # Python
 __pycache__/

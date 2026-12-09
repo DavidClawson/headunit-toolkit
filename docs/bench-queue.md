@@ -285,19 +285,21 @@ and timing either way.
 ## 6. Our own boot0, over FEL (nothing written to the flash)
 
 - **Branch / commit:** `standalone-install-tests` (PR link on GitHub)
-- **Status:** **blocked on boot0 DRAM init** — step 1 ran 2026-12-08, the
-  record algorithm is cracked and committed (`derive_record()`, Phase 2), but
-  `auto_scan_dram_config` fails under FEL (`DX0=3/DX1=0`, DRAM 0 MB) before the
-  derivation. Skipping the scan hangs the chip (it is DQS-gate *training*, not
-  redundant detection) — reverted. Three scoped options, in order of cost:
-  **(a)** test a real NOR power-on boot — the scan may pass outside FEL (stage
-  clip recovery first; this is the first experiment), **(b)** debug why the
-  U-Boot DQS scan fails under FEL, **(c)** port xfel's proven `f133-ddr` HAL
-  (`mctl_hal.S`, 36k lines; precedent: boot0's `clock.c` is already a port of
-  xfel's `sys-clock.c`, and xfel's ddr2 params exactly equal our `uboot_shim.h`
-  fixed set). Full detail: `docs/devlog.md` 2026-12-08 + `docs/standalone-install-tests.md`.
-- **Needs:** the bench unit as it is today (patched stock boot0, FEL window),
-  the USB cable for FEL. No clip needed: nothing is written.
+- **Status:** **DONE — our own boot0 cold-boots our firmware from NOR** (2026-12-09).
+  The DRAM auto-scan blocker is solved. Root cause: the U-Boot C driver
+  (`dram_sun20i_d1.c`) is a *mistranslation* of the vendor HAL — its
+  `auto_scan_dram_config` failed (`DX0=3/DX1=0`, 0 MB) on FEL **and** on a real
+  NOR power-on (option **(a)** tested FALSE via clip: the scan does not pass
+  outside FEL). The fix is option **(c)**: link the vendor's own `mctl_hal.S`
+  — the exact code stock boot0 runs on this board — instead of the C driver
+  (glue in `third_party/dram/dram_hal.c`; the `.S`/`.o` are built from a local
+  xfel checkout with the Xuantie toolchain and are gitignored). Under FEL the
+  HAL brings DRAM up (`single rank and full DQ`, **64 MB**, simple write test
+  OK); flashed to NOR, the unit cold-boots straight to our UI. The parameter
+  blob is byte-identical to stock boot0's `dram_para` at `0x38`. Full detail:
+  `docs/devlog.md` 2026-12-09 + `docs/standalone-install-tests.md`.
+- **Needs:** nothing — done. (History: the blocker was scoped as options
+  (a)/(b)/(c) on 2026-12-08; (a) was disproven, (c) landed.)
 
 **What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
 boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM

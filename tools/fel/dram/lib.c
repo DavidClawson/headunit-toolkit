@@ -59,9 +59,8 @@ static void put_num(uint64_t v, unsigned base, int width, char pad, int neg)
 	while (n) log_putc(tmp[--n]);
 }
 
-void logf(const char *f, ...)
+void logf_v(const char *f, va_list ap)
 {
-	va_list ap; va_start(ap, f);
 	for (; *f; f++) {
 		if (*f != '%') { log_putc(*f); continue; }
 		char pad = ' '; int width = 0, lng = 0;
@@ -81,6 +80,12 @@ void logf(const char *f, ...)
 		default: log_putc('?');
 		}
 	}
+}
+
+void logf(const char *f, ...)
+{
+	va_list ap; va_start(ap, f);
+	logf_v(f, ap);
 	va_end(ap);
 }
 

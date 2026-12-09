@@ -253,10 +253,21 @@ reaching the derivation. A boot0 bug (bench-queue entry 6 — never hardware-run
 — the scan is DQS-gate *training*, so skipping it leaves DRAM untrained and
 `mctl_core_init` hangs (chip locked; power-cycle recovered; reverted). xfel's
 `ddr f133` works with the same numbers because it runs its own 36k-line asm HAL
-(`mctl_hal.S`), not the U-Boot C driver. Real options: **(a)** port xfel's proven
-`f133-ddr` HAL into boot0, **(b)** debug why the U-Boot DQS scan fails under FEL,
-**(c)** test a real NOR power-on boot (the scan may pass outside FEL). Parked as a
-scoped bench-queue task; the derivation itself is committed + statically verified.
+(`mctl_hal.S`), not the U-Boot C driver.
+
+**Resolved 2026-12-09 — the NOR test disproven, the HAL port landed.** A NOR
+power-on test (fel-window disabled, written via clip) stayed dark: the scan fails
+on real NOR too, so it was never a FEL-only artifact (option **(c)** above, the
+"may pass outside FEL" guess, is **false**). Desk analysis then pinned the cause:
+stock boot0's `dram_para` (at `0x38`) is byte-identical to xfel's ddr2 table and
+to our fixed set, and our vendored C driver is byte-identical to U-Boot mainline —
+params and upstream code both exonerated, leaving the C *translation* of the
+vendor HAL as the bug (it failed `DX0=3/DX1=0` where the asm succeeds). The fix:
+link the vendor HAL (`mctl_hal.S`) directly instead of the C driver (glue
+`third_party/dram/dram_hal.c`; assembled with the Xuantie toolchain on mars,
+`mctl_hal.S`/`.o` gitignored as vendor-derived). Under FEL the HAL reports
+`single rank and full DQ`, **64 MB**, simple-write-test OK; flashed to NOR, the
+unit cold-boots to our UI. bench-queue entry 6 is **done**.
 
 ## Recovery ladder — the honest "can't brick" picture
 
@@ -304,7 +315,10 @@ hosting or shipping that version's IMG is **not**. The list aggregates the
 - [ ] Phase 0 — version check + backup source decided
 - [x] Phase 1 — U1 cracked: record algorithm reversed + verified against the bench
   record (Xuantie objdump via the ELF-attribute trick — see "U1 cracked" above)
-- [~] Phase 2 — `derive_record()` implemented in boot0 + builds clean; hardware
-  verify blocked by boot0's DRAM auto-scan bug (bench-queue entry 6)
+- [~] Phase 2 — `derive_record()` implemented in boot0 + builds clean. The DRAM
+  auto-scan blocker is **resolved** (bench-queue entry 6 done): boot0 now runs the
+  vendor HAL and cold-boots our firmware from NOR (2026-12-09). Remaining: hardware
+  verify of the derivation itself = the stock-boot end-to-end proof
+  (`record derived sid=…` + stock UI).
 - [ ] Phase 3 — in-car stick install + recovery rehearsal
 - [ ] Phase 4 — community tester #1 recruited, first list row added
