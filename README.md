@@ -186,6 +186,7 @@ this is exactly the stage where real-hardware data is most valuable.
 | [`docs/bench-queue.md`](docs/bench-queue.md) | tests built and waiting for the bench: what to run and what counts as a pass |
 | [`docs/feature-ideas.md`](docs/feature-ideas.md) | demand-backed roadmap (from user-complaint research) |
 | [`docs/strategy.md`](docs/strategy.md) | goals: two tracks, and how we'll keep CarPlay/AA in our own firmware |
+| [`docs/standalone-install-tests.md`](docs/standalone-install-tests.md) | test strategy for a standalone (no-manufacturer) install; derived-record RE findings + `tools/re/` helpers |
 | [`docs/legal-and-scope.md`](docs/legal-and-scope.md) | what you can and can't ship |
 
 ## Safety in one line

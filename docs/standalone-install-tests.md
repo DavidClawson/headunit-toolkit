@@ -78,16 +78,29 @@ whether stock boots, read SID afterward through the FEL window.
    ≥17 MB free.
 
 ### Phase 1 — reverse the derivation (bench, no risky writes)
-1. `xfel sid` on the bench; record the SID words.
-2. Diff against the known record `00 52 41 57 9d e9 00 00`
-   ([`record.h`](../tools/fel/boot0/record.h)).
-3. Test candidate transforms: direct SID-word read, truncation, CRC32, XOR /
-   fixed offset. The structural bytes (`00 52 41 57`) are constant; only the
-   `9d e9 00 00` tail is SID-derived.
-4. **Gate:** the computed record must match the known record byte-for-byte
-   before we build anything. If the transform is a hidden/obfuscated secret,
-   stop and reassess — fall back to **Option 1** (read the record from the
-   user's own unit over FEL; still no redistribution, still no manufacturer).
+
+Tooling on this branch: [`tools/re/melis_check.py`](../tools/re/melis_check.py)
+reproduces the static analysis in one command (no hardware);
+[`tools/re/crack_record.py`](../tools/re/crack_record.py) tests candidate
+transforms offline against a bench SID read.
+
+1. **Reproduce the check** on your own dump/image:
+   `python3 tools/re/melis_check.py disasm stock/nor/dump1.bin` — confirms the
+   check logic, the SID getters (`0x03006200` / `0x030062e0`), and that the
+   tail is **not** a baked constant.
+2. **Read the bench fuses** over FEL: `xfel sid` (or read `0x03006200` /
+   `0x030062e0` directly). Record the bytes.
+3. **Crack the transform offline:**
+   `python3 tools/re/crack_record.py --sid <hex>` against the known tail
+   `9de90000` ([`record.h`](../tools/fel/boot0/record.h)). It tries byte-wise
+   XOR, word XOR, CRC32, byte-sum and direct copies — the 16-round XOR loop
+   points at a checksum first.
+4. **Gate:** the computed record must match the known record
+   `00 52 41 57 9d e9 00 00` byte-for-byte before we build anything. If no
+   simple transform matches, the T-Head hash is non-trivial → static decode
+   (see findings) or a boot-loop test; if it's a hidden secret, fall back to
+   **Option 1** (read the record from the user's own unit over FEL — still no
+   redistribution, still no manufacturer).
 
 ### Phase 2 — build + validate the Option 2 boot0 (bench)
 1. Implement the derivation in boot0: read SID at boot, compute the record,
@@ -162,14 +175,19 @@ the generic `riscv64-elf-objdump` renders as `.insn`. The exact hash function is
 still unknown.
 
 **To finish U1, either:**
-1. **Static** — decode the T-Head instructions: Ghidra 12.1.2 is installed (add a
-   T-Head/RISC-V processor spec, or use the Allwinner SDK's `riscv64-elf-objdump`
-   built with XThead). Homebrew `llvm-objdump` did *not* decode them with the
-   XThead flags tried, despite shipping `IntrinsicsRISCVXTHead.td`.
-2. **Empirical (bench)** — `xfel sid` on the bench unit → the real fuse values →
-   test candidate transforms against the known full record
-   `00 52 41 57 9d e9 00 00`. The 16-round loop + `sid[16]` points at a
-   byte-wise XOR checksum first; then CRC32; then a direct word copy.
+1. **Static** — decode the T-Head custom-0 instructions. Checked on this
+   machine: Ghidra 12.1.2 ships only the stock `RISCV` processor (no T-Head /
+   C906 spec), and `llvm-objdump` won't read raw binary at all — so this needs
+   the **Allwinner D1 SDK `riscv64-elf-objdump` built with XThead**, or a Ghidra
+   T-Head `.sinc` written from the C906 manual. Manual bit-reading already
+   confirms the loop instruction `0x8106ce0b` writes `t3`: the hash accumulates
+   a per-round value and XORs it — a checksum structure, as `crack_record.py`
+   assumes.
+2. **Empirical (bench)** — [`tools/re/crack_record.py`](../tools/re/crack_record.py):
+   `xfel sid` → feed the bytes → it tests byte-wise XOR, word XOR, CRC32,
+   byte-sum and direct copies against the known tail `9de90000`
+   ([`record.h`](../tools/fel/boot0/record.h)). A match names the hash; no match
+   means it's non-trivial (→ path 1, or a boot-loop test).
 
 Either path is bounded: only 4 tail bytes are unknown, and the check **fails
 safe** (a wrong tail → "hardware error 3" → recoverable through the FEL window,
