@@ -284,8 +284,18 @@ and timing either way.
 
 ## 6. Our own boot0, over FEL (nothing written to the flash)
 
-- **Branch / commit:** `boot-picker` (see the PR)
-- **Status:** waiting for the bench (queued 2026-12-08)
+- **Branch / commit:** `standalone-install-tests` (PR link on GitHub)
+- **Status:** **blocked on boot0 DRAM init** — step 1 ran 2026-12-08, the
+  record algorithm is cracked and committed (`derive_record()`, Phase 2), but
+  `auto_scan_dram_config` fails under FEL (`DX0=3/DX1=0`, DRAM 0 MB) before the
+  derivation. Skipping the scan hangs the chip (it is DQS-gate *training*, not
+  redundant detection) — reverted. Three scoped options, in order of cost:
+  **(a)** test a real NOR power-on boot — the scan may pass outside FEL (stage
+  clip recovery first; this is the first experiment), **(b)** debug why the
+  U-Boot DQS scan fails under FEL, **(c)** port xfel's proven `f133-ddr` HAL
+  (`mctl_hal.S`, 36k lines; precedent: boot0's `clock.c` is already a port of
+  xfel's `sys-clock.c`, and xfel's ddr2 params exactly equal our `uboot_shim.h`
+  fixed set). Full detail: `docs/devlog.md` 2026-12-08 + `docs/standalone-install-tests.md`.
 - **Needs:** the bench unit as it is today (patched stock boot0, FEL window),
   the USB cable for FEL. No clip needed: nothing is written.
 
