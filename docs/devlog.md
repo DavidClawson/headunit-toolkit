@@ -1374,3 +1374,21 @@ final write landing — because our only unit is the one our own work disturbed.
 Nothing was ever at risk: boot0 and the FEL window stayed ours on every attempt,
 the full 16 MB backup (`stock/nor/pre-usbtest-*.bin`) is the restore point, and
 FEL recovery was available throughout.
+
+## 2026-12-08: the boot0 header record cracked — a standalone install needs no vendor bytes (then DRAM bites back)
+
+**Why it mattered.** Stock Melis refuses to boot unless boot0 hands it an 8-byte "header record" (`docs/boot0-handoff.md`). The repo couldn't ship it (vendor bytes), so `mkrecord.py` lifted it from the user's own vendor IMG — meaning even a "standalone" install needed a file from the manufacturer. Cracking the record's derivation makes the install image 100% our bytes.
+
+**Bench session.** FEL-caught the bench unit (`fel-catch.sh` + key-cycle), read the fuses: SID `0x03006200` = `93407400 cc004814 0104551c 18791997`, SID `0x030062e0` = `0`. Known tail: `9d e9 00 00` (`record.h`). An offline crack (`tools/re/crack_record.py` — byte/word XOR, CRC32, sum, direct copies) found nothing: the tail is **not** a simple function of the SID bytes.
+
+**The decode.** Unpacked Melis from a pristine NOR dump (2,240,328 bytes, matching `boot0-handoff.md`) and found the check uses C906 **M-mode/vendor custom-0 instructions** (opcode `0x0b`) that generic objdump, capstone, and Ghidra all render `.insn`. The unlock: the **Xuantie-900 toolchain** decodes them — but only when the ISA is in the ELF attributes. Raw-binary mode shows `.insn`; assembling the check bytes with `riscv64-unknown-elf-gcc -mcpu=c906` stamps `xtheadmemidx`/`xtheadbb`/… into `.riscv.attributes`, then `objdump -D` decodes (`th.lrbu`, `th.srb`, `th.extu`). Ran it on the x86 Ubuntu box "mars".
+
+**The algorithm — cracked and verified.** The check XORs a 16-byte rodata buffer in Melis (**K**, at `0x4000b8f8`; `0xe9` here) and compares `record[+40] = ((SID[0x200]>>8)&0xFF)^K`, `record[+41] = (SID[0x200]&0xFF)^K`, with structural bytes `[+36]=00 [+37]=52 (type 5, count 2) [+38..39]="AW" [+42..43]=00`. Gate: skip if SID `0x200`[15:0]==0; error-4 if SID `0x2e0`[31:24]!=0. Bench SID `0x93407400` + K `0xe9` → `00 52 41 57 9d e9 00 00`, **byte-identical to `record.h`** — and K confirmed independently (rodata XOR), not back-solved. The record is derivable from the chip's own ID + the firmware's own buffer: **no vendor bytes in the install image.**
+
+**Phase 2 — implemented.** `derive_record()` in `tools/fel/boot0/main.c` computes the record at runtime (SID from `0x03006200`, buffer from the unpacked Melis). `record.h` is now optional (dropped from the build). Builds clean; committed.
+
+**First hardware run of boot0 — DRAM bites back.** `boot0-try.sh test` (SRAM under FEL, no flash writes): clocks up (`DRAM CLK = 528 MHz`), but the U-Boot D1 driver's `auto_scan_dram_config` **fails** (`DX0=3/DX1=0`, DRAM 0 MB) and returns cleanly (unit safe in FEL) *before* the derivation. The bench-queue entry-6 boot0 DRAM bug — boot0 was "built, never run."
+
+**The failed fix + the lesson.** Skipped the auto-scan (`SUNXI_DRAM_FIXED_CONFIG`), assuming the fixed config (already equal to xfel's set) was enough. **Wrong** — the scan is DQS-gate *training*; without it `mctl_core_init` waits on untrained DRAM forever and the **chip locked** (USB/FEL gone). Power-cycle recovered it (normal boot; flash untouched). Reverted. xfel's `ddr f133` works with the same numbers because it runs its own 36k-line asm HAL (`mctl_hal.S`), not the U-Boot C driver.
+
+**Where it stands.** The record algorithm — the hard part — is cracked, committed, statically verified. Boot0's **DRAM init** is the separate blocker for an end-to-end hardware boot, with clear options: port xfel's `f133-ddr` HAL, debug the U-Boot DQS scan under FEL, or test a real NOR power-on boot (the scan may pass outside FEL). Parked as a scoped bench-queue task. Nothing was ever at risk — flash untouched, full backups in `stock/nor/`, and the unit came back normal on the key-cycle.

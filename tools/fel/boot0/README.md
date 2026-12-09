@@ -70,12 +70,13 @@ run can't disturb the boot ROM's FEL state. At power-up the stack is at
 ## The header record
 
 Stock Melis checks an 8-byte record that stock boot0 copies from its own header
-(`docs/boot0-handoff.md`). Our boot0 has to provide the same bytes or stock
-won't start. They're the vendor's, so **the repository doesn't carry them**:
-`mkrecord.py` takes them from a file you supply (a NOR backup from before the
-install, a bare stock boot0, or the stock `LTTF133.img`) and writes `record.h`,
-which `.gitignore` keeps out of commits. How a published stick image would
-carry them is an open question (see `docs/legal-and-scope.md`).
+(`docs/boot0-handoff.md`). Our boot0 has to provide the same bytes or stock won't
+start. **We now derive them at runtime** (`derive_record()` in `main.c`): the record
+is a function of the chip's SID fuse (`0x03006200`) and a 16-byte rodata buffer in
+the unpacked Melis — so boot0 carries **no vendor bytes**, and a published install
+image needs no manufacturer IMG (see `docs/standalone-install-tests.md`, "U1
+cracked"). `mkrecord.py`/`record.h` still work, now only to cross-check the
+derivation against your unit's stock boot0; `.gitignore` keeps `record.h` out.
 
 ## Third-party code
 

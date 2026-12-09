@@ -245,12 +245,18 @@ optional (dropped from the build's HDR list). Builds clean.
 
 **Bench finding — the DRAM blocker.** First hardware run of boot0 (`boot0-try.sh
 test`): clocks come up (`DRAM CLK = 528 MHz`), but the U-Boot D1 driver's
-`auto_scan_dram_config` FAILS ("auto scan dram rank & width failed", DRAM 0 MB).
-boot0 returns cleanly (unit safe in FEL, nothing written) *before* reaching the
-derivation. This is a boot0 bug (bench-queue entry 6 — boot0 was never hardware-run),
-**not** a derivation problem. xfel's fixed-parameter `ddr f133` works on this unit, so
-the fix is to hand boot0's driver the known `dram_para` instead of auto-scanning. The
-end-to-end hardware proof of the record derivation is blocked on it.
+`auto_scan_dram_config` FAILS ("auto scan dram rank & width failed", `DX0=3/DX1=0`,
+DRAM 0 MB). boot0 returns cleanly (unit safe in FEL, nothing written) *before*
+reaching the derivation. A boot0 bug (bench-queue entry 6 — never hardware-run),
+**not** a derivation problem. **Tried and rejected:** skipping the auto-scan
+(`SUNXI_DRAM_FIXED_CONFIG`, trusting the fixed config that already equals xfel's set)
+— the scan is DQS-gate *training*, so skipping it leaves DRAM untrained and
+`mctl_core_init` hangs (chip locked; power-cycle recovered; reverted). xfel's
+`ddr f133` works with the same numbers because it runs its own 36k-line asm HAL
+(`mctl_hal.S`), not the U-Boot C driver. Real options: **(a)** port xfel's proven
+`f133-ddr` HAL into boot0, **(b)** debug why the U-Boot DQS scan fails under FEL,
+**(c)** test a real NOR power-on boot (the scan may pass outside FEL). Parked as a
+scoped bench-queue task; the derivation itself is committed + statically verified.
 
 ## Recovery ladder — the honest "can't brick" picture
 
