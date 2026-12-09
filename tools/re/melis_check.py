@@ -149,7 +149,7 @@ def cmd_disasm(path, _a):
 
 def cmd_unpack(path, a):
     name, blob = unpack_melis(path)
-    out = a.o or os.path.join(ROOT, "build", "melis-unpacked.bin")
+    out = a.out or os.path.join(ROOT, "build", "melis-unpacked.bin")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
         f.write(blob)
