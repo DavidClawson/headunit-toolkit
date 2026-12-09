@@ -44,7 +44,7 @@ theirs in the box to distribute. See [`legal-and-scope.md`](legal-and-scope.md).
 
 | # | Question | How to answer | Where |
 |---|---|---|---|
-| **U1** | What is the SID → record transform? | `xfel sid` on the bench, diff against the known record, find the mapping (direct read? truncation? CRC? offset?). | bench |
+| **U1** | What is the SID → record transform? | *Partially answered by static RE* — see [findings](#static-re-findings-on-the-record-check-2026-12-08): it's a 16-round XOR hash of SID, gated on `0x03006200`, and the tail is **not** a baked constant. Remaining: crack the T-Head instructions (static) or confirm empirically with `xfel sid` (bench). | bench |
 | **U2** | Is the record family-constant across units? | Compare SID + record on two units. | bench + in-car |
 | **U3** | Is the record version-stable across firmware versions? | Compare across versions (two units, or community reports). | bench / community |
 | **U4** | Does the stock updater work on a pristine unit? | Stick install on a pristine unit. | in-car (driveway) |
@@ -123,6 +123,58 @@ whether stock boots, read SID afterward through the FEL window.
    result** (and reflashes stock if needed).
 4. Add the result to the confirmed-versions list below.
 
+## Static-RE findings on the record check (2026-12-08)
+
+Pulled `melis-lzma` out of a pristine NOR dump (`stock/nor/dump1.bin`), LZMA-alone
+decoded → **2,240,328 bytes** (matches `boot0-handoff.md`), and disassembled the
+check with `riscv64-elf-objdump`. Partial but decisive results on **U1**:
+
+**Check logic** (function @ `0x4000aaec`; record read @ `0x4000ab18`):
+
+| Step | Address | Condition | Outcome |
+|---|---|---|---|
+| 1 | `0x4000ab30` | `*(u32*)0x030062e0 != 0` | **hardware error 4** — a fuse *precondition*: that word must read 0 |
+| 2 | `0x4000ab56` | a gate value derived from SID `0x03006200` == 0 | **the record check is skipped** (returns success) |
+| 3 | `0x4000ab62` | `record[+38..39] != 0x5741` ("AW"), or count `record[+37] & 0xF` > 4 | **hardware error 1** |
+| 4 | `0x4000ab8a` | type `record[+37] & 0xF0` != `0x50` | **hardware error 2** |
+| 5 | `0x4000abc6` | `record[+40..]` != expected value | **hardware error 3** |
+
+- **SID getters:** `0x40003ece` returns `*(u32*)0x03006200`; `0x40003eec`
+  returns `*(u32*)0x030062e0`. Both are a plain `lw` from the fuse registers —
+  our boot0 reads them the same way (`carplay.c` already reads `0x03006200` as
+  four LE words → `sid[16]`).
+- **The tail is a hash, not a direct read.** The `record[+40..]` comparison is a
+  **16-round XOR accumulation** (`0x4000abe6`–`0x4000ac26`); the expected value
+  is computed from SID at check time.
+- **Option 2's premise is confirmed:** the known tail `9d e9 00 00` appears
+  **nowhere** in the 2.2 MB image — there is no vendor constant to extract. A
+  boot0 that computes the same hash from SID will pass. The structural bytes are
+  fixed (`00 52 41 57`: type 5, count 2, "AW"); only the 4-byte tail is
+  chip-derived.
+- **Gate (step 2) is a curiosity:** if the SID `0x03006200`-derived gate reads
+  0, stock skips the record check entirely. It's a chip fuse we can't change, so
+  we can't rely on it — but it explains why a record might "not matter" on some
+  boards.
+
+**Blocker:** the hash loop and gate use **T-Head custom-0 instructions**
+(opcode `0x0b` — `0x8106ce0b`, `0x80b7460b`, `0x0067560b`, `0x3c05378b`, …) that
+the generic `riscv64-elf-objdump` renders as `.insn`. The exact hash function is
+still unknown.
+
+**To finish U1, either:**
+1. **Static** — decode the T-Head instructions: Ghidra 12.1.2 is installed (add a
+   T-Head/RISC-V processor spec, or use the Allwinner SDK's `riscv64-elf-objdump`
+   built with XThead). Homebrew `llvm-objdump` did *not* decode them with the
+   XThead flags tried, despite shipping `IntrinsicsRISCVXTHead.td`.
+2. **Empirical (bench)** — `xfel sid` on the bench unit → the real fuse values →
+   test candidate transforms against the known full record
+   `00 52 41 57 9d e9 00 00`. The 16-round loop + `sid[16]` points at a
+   byte-wise XOR checksum first; then CRC32; then a direct word copy.
+
+Either path is bounded: only 4 tail bytes are unknown, and the check **fails
+safe** (a wrong tail → "hardware error 3" → recoverable through the FEL window,
+not a brick).
+
 ## Recovery ladder — the honest "can't brick" picture
 
 | Tier | Recovery | Works when… | Needs |
@@ -167,7 +219,9 @@ hosting or shipping that version's IMG is **not**. The list aggregates the
 ## Status
 
 - [ ] Phase 0 — version check + backup source decided
-- [ ] Phase 1 — U1 transform found, byte-exact match on bench
+- [~] Phase 1 — *in progress:* check logic, SID getters and the "tail is a runtime
+  XOR hash, not a constant" result are mapped (see findings above). Remaining:
+  crack the T-Head hash (static) or confirm the transform with `xfel sid` (bench).
 - [ ] Phase 2 — Option 2 boot0 builds, stock boots on restored bench
 - [ ] Phase 3 — in-car stick install + recovery rehearsal
 - [ ] Phase 4 — community tester #1 recruited, first list row added
