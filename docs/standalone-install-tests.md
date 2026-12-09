@@ -1,0 +1,173 @@
+# Standalone install tests — derived record (2026-12-08)
+
+Draft test strategy for making the USB install image **standalone**: 100 % our
+own bytes, no vendor `LTTF133.img` required, so an owner never has to ask the
+manufacturer for firmware. Status: **not started** — this is the plan.
+
+## The goal and the one blocker
+
+The last vendor-dependent piece is the **8-byte boot0 header record** that stock
+Melis checks early and rejects with "hardware error 1/2/3" if it is wrong
+([`boot0-handoff.md`](boot0-handoff.md), "The header record Melis checks").
+Today [`mkrecord.py`](../tools/fel/boot0/mkrecord.py) lifts those 8 bytes out of
+the vendor image the user obtains from the manufacturer, and
+[`tools/webflash/mkinstall.py`](../tools/webflash/mkinstall.py) builds the stick
+from it.
+
+**Option 2 (this strategy):** instead of extracting the record, **our boot0
+derives it from the chip's own ID fuses at boot**. The record's SID-derived
+bytes (`9d e9 00 00` on this family) come from the chip's Security-ID fuses
+(SID at `0x03006200` / `0x030062e0`). If that record is a pure function of SID,
+our boot0 can compute it live, hand stock Melis a correct record, and the
+install image carries **no vendor bytes at all** — no manufacturer image, no
+per-unit data, nothing published that isn't ours.
+
+This is the cleanest legal position we have: the derivation *algorithm* is
+knowledge (reverse-engineered, like the format specs we already publish), not a
+vendor blob. It also sidesteps the manufacturer's distribution control (they ask
+for proof of purchase before emailing an IMG) because there is nothing of
+theirs in the box to distribute. See [`legal-and-scope.md`](legal-and-scope.md).
+
+> Scope note: the record only matters if we keep **stock Melis** (the
+> CarPlay/AA path). A pure open-firmware build needs no record. This strategy is
+> for the keep-stock-Melis install.
+
+## Hypotheses, and what would falsify them
+
+| # | Hypothesis | Falsified if… |
+|---|---|---|
+| **H1** | The record is a deterministic function of the chip's SID fuses, identical across F133-family units. | Two units show different SIDs yet the same known record, or the record carries version-specific data beyond SID. |
+| **H2** | A boot0 that reads SID and writes the derived record boots stock Melis with no "hardware error". | Stock rejects the derived record on a unit whose SID matches the reference. |
+| **H3** | The stock updater writes our all-our-bytes image on a **pristine** unit ([issue #20](https://github.com/DavidClawson/headunit-toolkit/issues/20), [bench-queue](bench-queue.md) entry 5). | The updater accepts and launches our image but writes nothing on a pristine unit — then the blocker is not the conversion, and we need deeper RE or a FEL-only install. |
+
+## Unknowns to settle first
+
+| # | Question | How to answer | Where |
+|---|---|---|---|
+| **U1** | What is the SID → record transform? | `xfel sid` on the bench, diff against the known record, find the mapping (direct read? truncation? CRC? offset?). | bench |
+| **U2** | Is the record family-constant across units? | Compare SID + record on two units. | bench + in-car |
+| **U3** | Is the record version-stable across firmware versions? | Compare across versions (two units, or community reports). | bench / community |
+| **U4** | Does the stock updater work on a pristine unit? | Stick install on a pristine unit. | in-car (driveway) |
+
+## Test units and roles
+
+| Unit | State | Role |
+|---|---|---|
+| **Bench / mule** | converted (our boot0), full backups in `stock/nor/` | dev mule; restore-to-pristine; reverse U1 |
+| **In-car (family)** | pristine stock, in the driveway for a day | independent check (U2); issue #20 (U4); quick confirmation |
+| **Community tester #1** | similar device (early GitHub issue) | cross-model check (U3); first row of the confirmed-versions list |
+
+The in-car unit is reachable by front USB + key power without pulling it from
+the dash, which is enough for a stick install, an FEL-window catch, and the
+auto-backup. First FEL contact on a *pristine* unit still needs the clip's
+erase-first-4 KB step ([`tools/fel/README.md`](../tools/fel/README.md)) — but
+the Option 2 end-to-end test does not need that: install via stick, watch
+whether stock boots, read SID afterward through the FEL window.
+
+## Phased plan
+
+### Phase 0 — prerequisites (no writes)
+1. **Version check.** Read the firmware version on both units' stock Settings
+   screen (no tools). Record both. A mismatch matters for U3 and for whether
+   the bench backup is a valid clip-restore source for the in-car unit.
+2. **Backup source.** Bench already has `stock/nor/pre-fel-*.bin`. For in-car,
+   decide: take a pre-install NOR backup (needs clip/FEL) **or** rely on the
+   version-matched bench backup as the clip-restore source. The version check
+   above is what makes the latter credible.
+3. **Kit.** `xfel` built, laptop, USB cable with VBUS cut, a FAT32 stick with
+   ≥17 MB free.
+
+### Phase 1 — reverse the derivation (bench, no risky writes)
+1. `xfel sid` on the bench; record the SID words.
+2. Diff against the known record `00 52 41 57 9d e9 00 00`
+   ([`record.h`](../tools/fel/boot0/record.h)).
+3. Test candidate transforms: direct SID-word read, truncation, CRC32, XOR /
+   fixed offset. The structural bytes (`00 52 41 57`) are constant; only the
+   `9d e9 00 00` tail is SID-derived.
+4. **Gate:** the computed record must match the known record byte-for-byte
+   before we build anything. If the transform is a hidden/obfuscated secret,
+   stop and reassess — fall back to **Option 1** (read the record from the
+   user's own unit over FEL; still no redistribution, still no manufacturer).
+
+### Phase 2 — build + validate the Option 2 boot0 (bench)
+1. Implement the derivation in boot0: read SID at boot, compute the record,
+   write it to the Melis header at `+36` before the jump
+   ([`boot0-handoff.md`](boot0-handoff.md), "What a replacement needs").
+2. Restore the bench to pristine stock (`xfel spinor write 0 <stock boot0>`).
+3. Install our boot0 + stages over FEL (`boot0-write.sh`, `fw-write.sh`).
+4. Confirm: stock Melis boots (**no "hardware error"**), our firmware boots,
+   and the fallbacks fire — watchdog→stock, hold-status-bar 3 s→stock once,
+   3 s FEL window every boot.
+5. Run the applicable [bench-queue](bench-queue.md) entries (5/6/7) and the
+   `boot0-try.sh` steps.
+
+### Phase 3 — in-car confirmation (driveway)
+1. Version check the in-car unit (Phase 0); note any delta from bench.
+2. **Stick install (this is the issue #20 test):** insert the stick with our
+   image, key-cycle, wait ~2 min. If the updater writes → **U4/H3 confirmed**.
+   If it writes nothing → the blocker is not the conversion; report and stop.
+3. If installed: confirm stock boots on the second unit (**U2/H2**), and the
+   auto-backup writes `FLASH00.BIN` with the stick left in the port.
+4. **Rehearse recovery:** key-cycle → catch the FEL window → confirm the
+   reflash path works from the laptop.
+5. Worst case (defective boot0, no FEL window): clip + restore from the
+   version-matched bench backup. This is why the Phase 0 version check matters.
+
+### Phase 4 — community test (tester #1)
+1. Recruit the GitHub-issue tester. **Verify platform markers first** — F133 /
+   D1s, the panel, the AB5301 front MCU, the record shape — before he flashes;
+   "probably the same hardware" is not "confirmed."
+2. Hand him: the all-our-bytes image builder, the recovery doc, and the backup
+   prerequisite.
+3. He reports back: **version + SID + whether the derived record worked +
+   result** (and reflashes stock if needed).
+4. Add the result to the confirmed-versions list below.
+
+## Recovery ladder — the honest "can't brick" picture
+
+| Tier | Recovery | Works when… | Needs |
+|---|---|---|---|
+| 1 | boot0 fallbacks: watchdog→stock, hold bar 3 s→stock once, FEL window | our *firmware* fails, boot0 alive | nothing |
+| 2 | auto-backup `FLASH00.BIN` to the stick on first boot | post-install state, restorable via FEL | stick in port |
+| 3 | FEL reflash from PC through the boot0 window | boot0 alive, stages/boot0 bad | USB cable |
+| 4 | clip + NOR-dump restore | **boot0 itself corrupt** | SOIC-8 clip + Pico |
+
+- Both install paths verify the boot0 write byte-for-byte, so Tier 4 is a rare
+  tail, not a normal failure.
+- Tier 4 needs a **stock-boot0 source**: the version-matched bench backup, the
+  unit's own pre-install backup, or the vendor image. `FLASH00.BIN` contains
+  *our* boot0, so it cannot restore stock. **The backup prerequisite is what
+  makes even Tier 4 recoverable** — and it needs FEL/clip on a pristine unit,
+  which self-selects testers who already have that capability.
+
+## Confirmed-versions list (community output)
+
+| Model | Firmware version | Unit SID (truncated) | Derived record OK? | Tester | Notes |
+|---|---|---|---|---|---|
+| JOY-W022 | (bench) | … | pending | david | bench unit |
+| JOY-W022 | (in-car) | … | pending | david | driveway test |
+
+Naming a version as confirmed-working is **knowledge** and fine to publish;
+hosting or shipping that version's IMG is **not**. The list aggregates the
+"version + SID + result" reports.
+
+## Legal / scope
+
+- The install image is **100 % our bytes**; the derivation is knowledge, not a
+  vendor blob. No vendor firmware is redistributed. This does not implicate the
+  manufacturer's proof-of-purchase distribution control, because nothing of
+  theirs is in the package.
+- This **revisits** [`legal-and-scope.md`](legal-and-scope.md)'s "we publish no
+  install image" decision (2026-12-08). An Option 2 image carries no record, so
+  it arguably does not cross that line — but make the policy change consciously
+  and update that doc rather than drifting into it.
+- Standing caveat from that doc: have a lawyer review the firmware EULA and the
+  distribution model before publishing.
+
+## Status
+
+- [ ] Phase 0 — version check + backup source decided
+- [ ] Phase 1 — U1 transform found, byte-exact match on bench
+- [ ] Phase 2 — Option 2 boot0 builds, stock boots on restored bench
+- [ ] Phase 3 — in-car stick install + recovery rehearsal
+- [ ] Phase 4 — community tester #1 recruited, first list row added
