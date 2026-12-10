@@ -155,7 +155,9 @@ static int load_stock(void)
 	const uint8_t *pkg = (const uint8_t *)(uintptr_t)PKG_BUF;
 	if (flash_read(PKG_NOR, (void *)pkg, 512)) return B0_E_FLASH;
 	uint32_t magic = rd32(PKG_BUF + 16), count = rd32(PKG_BUF + 32), size = rd32(PKG_BUF + 36);
-	if (magic != PKG_MAGIC || size < 512 || size > PKG_MAX || count == 0 || count > 16 || 64 + count * 368 > 512) {
+	/* directory = count 368-byte entries from offset 64; it may run past the 512-byte
+	   header into the body (read just below), so bound it by the package size, not 512 */
+	if (magic != PKG_MAGIC || size < 512 || size > PKG_MAX || count == 0 || count > 16 || 64 + count * 368 > size) {
 		logf("stock: package header %x count %u size %x\n", magic, count, size);
 		return B0_E_PKG;
 	}
@@ -284,6 +286,18 @@ int boot0_main(int from_fel)
 	}
 	if (load_stock() == B0_OK)
 		start_stock();
+	/* Stock failed. If the user explicitly asked for stock (the hold-bar writes
+	   GP5_STOCK1), fall back to ours instead of parking dark in FEL: the hold-bar
+	   recovery stays safe, and a stock failure becomes a readable signal (our UI
+	   returns) rather than a dark screen. GP5_TRYING (ours just hung) is deliberately
+	   not retried here. */
+	if (gp5 == GP5_STOCK1) {
+		uint32_t size;
+		if (load_ours(&size) == B0_OK) {
+			logf("pick: stock failed, fallback ours (%u bytes)\n", size);
+			start_ours();
+		}
+	}
 	logf("pick: nothing could start\n");
 	dcache_off();
 	if (from_fel) return B0_E_PKG;

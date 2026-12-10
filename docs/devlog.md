@@ -1410,3 +1410,21 @@ FEL recovery was available throughout.
 **Also banked.** The `mkimage.py` eGON fix (length `0xC000`, additive checksum over the 48 KB region with the field held at `0x5F0A6C39` — re-confirmed against v2) that had been sitting uncommitted.
 
 **Where it stands / next.** bench-queue entry 6 is **done**. Remaining: the stock-boot end-to-end proof (expect `record derived sid=…` + stock UI), the unresolved "our `fel_enter` doesn't enumerate on NOR" quirk (matters only for the FEL-window recovery tier — the clip is the reliable reflash path regardless), and the in-car unit tests. The unit is healthy on our firmware; `restore-v2-20261209.bin` and the per-step boot0-area backups are the recovery points.
+
+## 2026-12-09 (evening): the stock-fallback path — one real bug fixed, the SID ruled out, and a visibility wall
+
+**Goal.** Prove the *other* half of boot0's job: that the hold-bar "boot stock once" path works — i.e. `load_stock` unpacks Melis, `derive_record` writes the right 8-byte record from the chip's own SID, and stock Melis accepts it and rises. The morning session proved the *ours* half (cold-boot to HUFW); this was the stock half.
+
+**First hardware run of `load_stock` — found a real bug.** The package-header guard bounded the item directory at 512 bytes (`64 + count*368 > 512`), but a 2-item stock package needs 800, so it rejected the *valid* package (`B0_E_PKG`) before reaching the derivation. The directory can run past the 512-byte header into the body (read just below), so the bound is the package `size`, not 512. Fixed (`> size`). This had never run on hardware before — the DRAM blocker masked it until the morning.
+
+**Made the stock path safe + readable.** Added a fallback: if the user explicitly asked for stock (hold-bar writes `GP5_STOCK1`) and `load_stock` fails, boot our firmware instead of parking dark in FEL. `GP5_TRYING` (ours just hung) is deliberately not retried. This turns a stock failure into a readable signal (our UI returns) and keeps the hold-bar recovery from ever bricking to dark.
+
+**The stock proof failed — dark.** With the fix flashed, hold-bar → dark (buttons lit), stayed dark. Because of the new fallback, dark (not our UI) means `load_stock` *succeeded* and jumped to Melis, and **Melis rejected/hung** — pointing at the record.
+
+**Ruled out the SID read.** `derive_record` reads the chip SID at `0x03006200`. Built a diagnostic boot0 hardcoding the bench SID (`0x93407400`), keeping K from the runtime melis. Result: **still dark.** So the runtime SID read is *not* the culprit.
+
+**Proved the rest of the chain offline.** Compiled boot0's *own* `LzmaDec.c` for the host and ran it against the real melis-lzma item in a NOR dump: decoded **2,240,328 bytes** (exact), `opensbi` at +4 (gate ✓), `CHKv1.0` at +28 ✓, **K = 0xe9** ✓, and `derive_record` → **`005241579de90000`**, byte-identical to `record.h`. So the melis unpack, K, gate, and record logic are all correct — with boot0's own decoder, on the real data.
+
+**The visibility wall.** Every link is provably correct, yet Melis dies at NOR-run time, and I cannot observe it: the SRAM log would answer instantly, but the unit hangs after the stock jump, and the FEL window won't enumerate (the morning's open quirk) — and even a *fixed* FEL window wouldn't help, because the failure is in the NOR-run boot, not the FEL-caught boot. The only way to see NOR-run state is to have boot0 write it somewhere the clip can read afterward.
+
+**Where it stands.** The standalone milestone — *our own boot0, zero vendor bytes, cold-boots our firmware from NOR* — is done, proven, committed, pushed. The stock-*fallback* path's record derivation is proven correct offline; what remains is a runtime hang in the NOR-run stock boot that needs a purpose-built logging tool (a small NOR-breadcrumb write in `load_stock`/`start_stock`: SID, record, progress code → a scratch sector, clip-read after the hang). That's tomorrow's focused session. Committed tonight: the header-bound fix and the stock-failure fallback (both real), diagnostic reverted. The bench unit's NOR still holds the *diagnostic* boot0 (hardcoded SID) — it cold-boots HUFW fine; the clean build (`0x98cc80f8`) gets flashed alongside the breadcrumb tool next session.

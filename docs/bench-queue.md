@@ -300,6 +300,19 @@ and timing either way.
   `docs/devlog.md` 2026-12-09 + `docs/standalone-install-tests.md`.
 - **Needs:** nothing — done. (History: the blocker was scoped as options
   (a)/(b)/(c) on 2026-12-08; (a) was disproven, (c) landed.)
+- **Follow-up (2026-12-09 evening) — the stock-fallback path.** The *ours* half is
+  done; the hold-bar "boot stock once" half is not. First hardware run of
+  `load_stock` found + fixed a package-header bound bug (directory capped at 512 B;
+  a 2-item package needs 800 → bound it by package `size`), and added a safe
+  fallback (stock fail → boot ours, never dark). The record chain (melis unpack, K,
+  gate, derive) is **proven correct offline** with boot0's own `LzmaDec` (2,240,328
+  bytes, K=0xe9, record `005241579de90000` == `record.h`), and the runtime SID read
+  is **ruled out** (hardcoded bench SID → still dark). What's left: the NOR-run
+  stock boot hangs — `load_stock` succeeds, jumps to Melis, Melis dies dark. It's
+  unobservable as-is (SRAM log unreachable: unit hangs post-jump; the FEL window
+  won't enumerate). **Next:** add NOR-breadcrumb logging to boot0's stock path
+  (SID/record/progress → a scratch sector, clip-read after the hang). Detail:
+  `docs/devlog.md` 2026-12-09 (evening).
 
 **What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
 boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM

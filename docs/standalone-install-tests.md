@@ -315,10 +315,16 @@ hosting or shipping that version's IMG is **not**. The list aggregates the
 - [ ] Phase 0 — version check + backup source decided
 - [x] Phase 1 — U1 cracked: record algorithm reversed + verified against the bench
   record (Xuantie objdump via the ELF-attribute trick — see "U1 cracked" above)
-- [~] Phase 2 — `derive_record()` implemented in boot0 + builds clean. The DRAM
-  auto-scan blocker is **resolved** (bench-queue entry 6 done): boot0 now runs the
-  vendor HAL and cold-boots our firmware from NOR (2026-12-09). Remaining: hardware
-  verify of the derivation itself = the stock-boot end-to-end proof
-  (`record derived sid=…` + stock UI).
+- [~] Phase 2 — `derive_record()` implemented in boot0; the DRAM blocker is
+  **resolved** (bench-queue entry 6 done): boot0 runs the vendor HAL and
+  **cold-boots our firmware from NOR** (2026-12-09, the standalone milestone).
+  Stock-fallback path (hold-bar → stock): fixed a package-header bound bug, added
+  a safe fallback (stock fail → boot ours, never dark). The record chain (melis
+  unpack, K, gate, derive logic) is **proven correct offline** with boot0's own
+  decoder — 2,240,328 bytes, K=0xe9, record `005241579de90000` == `record.h` — and
+  the runtime SID read is **ruled out** (hardcoded SID → still dark). Remaining:
+  the NOR-run stock boot hangs (Melis dark after a clean `load_stock`); diagnosing
+  it needs NOR-breadcrumb logging, since the SRAM log is unreachable (unit hangs
+  post-jump; the FEL window won't enumerate). Detail: devlog 2026-12-09 (evening).
 - [ ] Phase 3 — in-car stick install + recovery rehearsal
 - [ ] Phase 4 — community tester #1 recruited, first list row added
