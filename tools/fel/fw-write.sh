@@ -11,6 +11,7 @@
 # erased here, and the write is refused if that sector changed.
 set -e
 cd "$(dirname "$0")"
+. ./host.sh
 X=~/src/xfel/xfel
 IMG=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 SLOT=0x120000
@@ -40,7 +41,7 @@ b = open(sys.argv[1], "rb").read()
 n = len(b.rstrip(b"\xff"))
 print("slot before: blank" if n == 0 else f"slot before: {n} bytes in use, magic {b[:4]!r}")
 PY
-[ $(stat -f%z "$IMG") -le $((0xF000)) ] || { echo "image overlaps the settings sector; not writing"; exit 1; }
+[ $(file_size "$IMG") -le $((0xF000)) ] || { echo "image overlaps the settings sector; not writing"; exit 1; }
 $X spinor erase $SLOT 0xF000 >/dev/null      # the program area only (no leftovers from a bigger image); settings stay
 $X spinor write $SLOT "$IMG"
 $X spinor read $SLOT 0x10000 "$T/after.bin" >/dev/null
