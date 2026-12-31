@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <stdarg.h>
 
 static inline uint32_t rd32(uintptr_t a) { return *(volatile uint32_t *)a; }
 static inline void wr32(uintptr_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
@@ -29,6 +30,7 @@ void log_reset(void);
 void log_putc(char c);
 void log_puts(const char *s);
 void logf(const char *fmt, ...);   /* %s %c %d %u %x %lx %lu %p, width/zero-pad for x/d/u */
+void logf_v(const char *fmt, va_list ap);   /* same, for forwarding an existing va_list */
 
 void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);

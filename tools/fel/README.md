@@ -24,6 +24,8 @@ the first-contact kit; the background is in
 | `buttons.py` | `watch [--all-inputs] [--no-touch]`: prints LRADC, GPIO and GT911 changes while you press things. `--all-inputs` opens disabled pins as pulled-up inputs (restored after). |
 | `mcu.py`, `uart.c` | UART1 transmit + timed receive: `mcu.py listen`, `mcu.py send A0`. Frames per `docs/mcu-protocol.md`. **After `A0` the MCU expects heartbeat replies and resets the F133 after ~2.5 min without them.** |
 | `keymap-session.sh` | Spoken prompts (macOS `say`) + one UART1 capture per button: how the key codes in `docs/mcu-protocol.md` were mapped. |
+| `clip-restore.sh` | Clip: backs the chip up (two matching reads), writes a full 16 MB image, reads it back and compares. `--backup-only` too. |
+| `host.sh`, `cross.mk` | Mac/Linux differences (Pico port, FEL detection), and which RISC-V toolchain the Makefiles use. |
 | `clip-wait.sh` | Polls the SOIC clip until flashrom sees the chip, then chimes. For reseating a fiddly clip. |
 | `payload.ld` | Linker script for C payloads (entry at `0x40000`, request block at `0x40F00`). |
 | `Makefile` | `make` builds `probe.bin` (load address `0x40000`). |
@@ -40,6 +42,15 @@ procedure was run on the bench unit on 2026-11-26 (results below).
 - `xfel` v1.4.0, built from source (needs `brew install libusb pkg-config`):
   `git clone https://github.com/xboot/xfel ~/src/xfel && make -C ~/src/xfel`.
 - `riscv64-elf-gcc` (`brew install riscv64-elf-gcc`) to build `probe.bin`.
+
+On Linux (2026-12-30: builds, not yet used on the bench): `apt install flashrom
+libusb-1.0-0-dev pkg-config`, build `xfel` as above, and install its udev rule so
+it works without root:
+`sudo cp ~/src/xfel/99-xfel.rules /etc/udev/rules.d/ && sudo udevadm control --reload`.
+Your user must be in `dialout` for the Pico. The scripts only pick a serial port
+that belongs to a Raspberry Pi device; set `PICO_PORT` to override. A Xuantie
+toolchain under `~/toolchains/xuantie` is found by itself. `felrun.py`'s `--usb-serial`
+and `--usb-net` and the spoken-prompt scripts are still Mac-only.
 
 ## First contact
 

@@ -1374,3 +1374,132 @@ final write landing — because our only unit is the one our own work disturbed.
 Nothing was ever at risk: boot0 and the FEL window stayed ours on every attempt,
 the full 16 MB backup (`stock/nor/pre-usbtest-*.bin`) is the restore point, and
 FEL recovery was available throughout.
+
+## 2026-12-08: the boot0 header record cracked — a standalone install needs no vendor bytes (then DRAM bites back)
+
+**Why it mattered.** Stock Melis refuses to boot unless boot0 hands it an 8-byte "header record" (`docs/boot0-handoff.md`). The repo couldn't ship it (vendor bytes), so `mkrecord.py` lifted it from the user's own vendor IMG — meaning even a "standalone" install needed a file from the manufacturer. Cracking the record's derivation makes the install image 100% our bytes.
+
+**Bench session.** FEL-caught the bench unit (`fel-catch.sh` + key-cycle), read the fuses: SID `0x03006200` = `93407400 cc004814 0104551c 18791997`, SID `0x030062e0` = `0`. Known tail: `9d e9 00 00` (`record.h`). An offline crack (`tools/re/crack_record.py` — byte/word XOR, CRC32, sum, direct copies) found nothing: the tail is **not** a simple function of the SID bytes.
+
+**The decode.** Unpacked Melis from a pristine NOR dump (2,240,328 bytes, matching `boot0-handoff.md`) and found the check uses C906 **M-mode/vendor custom-0 instructions** (opcode `0x0b`) that generic objdump, capstone, and Ghidra all render `.insn`. The unlock: the **Xuantie-900 toolchain** decodes them — but only when the ISA is in the ELF attributes. Raw-binary mode shows `.insn`; assembling the check bytes with `riscv64-unknown-elf-gcc -mcpu=c906` stamps `xtheadmemidx`/`xtheadbb`/… into `.riscv.attributes`, then `objdump -D` decodes (`th.lrbu`, `th.srb`, `th.extu`). Ran it on the x86 Ubuntu box "mars".
+
+**The algorithm — cracked and verified.** The check XORs a 16-byte rodata buffer in Melis (**K**, at `0x4000b8f8`; `0xe9` here) and compares `record[+40] = ((SID[0x200]>>8)&0xFF)^K`, `record[+41] = (SID[0x200]&0xFF)^K`, with structural bytes `[+36]=00 [+37]=52 (type 5, count 2) [+38..39]="AW" [+42..43]=00`. Gate: skip if SID `0x200`[15:0]==0; error-4 if SID `0x2e0`[31:24]!=0. Bench SID `0x93407400` + K `0xe9` → `00 52 41 57 9d e9 00 00`, **byte-identical to `record.h`** — and K confirmed independently (rodata XOR), not back-solved. The record is derivable from the chip's own ID + the firmware's own buffer: **no vendor bytes in the install image.**
+
+**Phase 2 — implemented.** `derive_record()` in `tools/fel/boot0/main.c` computes the record at runtime (SID from `0x03006200`, buffer from the unpacked Melis). `record.h` is now optional (dropped from the build). Builds clean; committed.
+
+**First hardware run of boot0 — DRAM bites back.** `boot0-try.sh test` (SRAM under FEL, no flash writes): clocks up (`DRAM CLK = 528 MHz`), but the U-Boot D1 driver's `auto_scan_dram_config` **fails** (`DX0=3/DX1=0`, DRAM 0 MB) and returns cleanly (unit safe in FEL) *before* the derivation. The bench-queue entry-6 boot0 DRAM bug — boot0 was "built, never run."
+
+**The failed fix + the lesson.** Skipped the auto-scan (`SUNXI_DRAM_FIXED_CONFIG`), assuming the fixed config (already equal to xfel's set) was enough. **Wrong** — the scan is DQS-gate *training*; without it `mctl_core_init` waits on untrained DRAM forever and the **chip locked** (USB/FEL gone). Power-cycle recovered it (normal boot; flash untouched). Reverted. xfel's `ddr f133` works with the same numbers because it runs its own 36k-line asm HAL (`mctl_hal.S`), not the U-Boot C driver.
+
+**Where it stands.** The record algorithm — the hard part — is cracked, committed, statically verified. Boot0's **DRAM init** is the separate blocker for an end-to-end hardware boot, with clear options: port xfel's `f133-ddr` HAL, debug the U-Boot DQS scan under FEL, or test a real NOR power-on boot (the scan may pass outside FEL). Parked as a scoped bench-queue task. Nothing was ever at risk — flash untouched, full backups in `stock/nor/`, and the unit came back normal on the key-cycle.
+
+## 2026-12-09: the DRAM blocker falls — our own boot0 cold-boots our firmware from NOR
+
+**The question we inherited.** Yesterday's boot0 died in `auto_scan_dram_config` (`DX0=3/DX1=0`, 0 MB). Was that a FEL-only artifact, or real? Option **(a)** said: test a real NOR power-on — the scan might pass outside FEL.
+
+**Option (a), tested — FALSE.** Built a fel-window-disabled boot0 (so a NOR power-on reaches `dram_init` directly), wrote it via the clip, power-cycled: **dark**. The scan fails on NOR exactly like under FEL. Along the way the bench eliminated every other suspect by experiment: the sharp test (`reset→fel_enter`) cleared setup/`boot0_main`/fel_window; the clock-reorder test cleared clocks; an independent clip read proved FEL writes land byte-correct (`clip[0:0xC000]==boot0.img`); and v2 satisfies the *same* eGON checksum rule, clearing header/checksum. One broken piece left: **our boot0's DRAM init.** (The unit was clip-restored to v2 between each dark test — `restore-v2-20261209.bin` is the staged recovery image.)
+
+**The desk work that pinned it.** Two findings reframed the problem. (1) Stock boot0's own `dram_para` blob at `0x38` is **byte-identical** to xfel's `f133` ddr2 table *and* to our `uboot_shim.h` fixed set — same `dram_clk=528`, `tpr13=0x34000000`, every field. Parameters were never in question. (2) Our vendored `dram_sun20i_d1.c` is **byte-identical to U-Boot mainline** (the only diffs are the shim includes and the DDR2 param override) — no upstream fix we were missing. So: same params, same board, stock's HAL works on every power-on, xfel's copy of that HAL works under FEL, and the U-Boot **C reimplementation** fails in *both* environments. The only variable left standing was the C code itself — a mistranslation of the vendor HAL.
+
+**The fix (option c): run the vendor's own HAL.** Instead of debugging 1400 lines of C against 37k lines of asm, link the HAL directly — `mctl_hal.S`, the exact code stock boot0 runs, compiled from Allwinner's Tina SPL and redistributed by xfel. Glue in `third_party/dram/dram_hal.c`: the HAL's three externals (`sdelay`→our `udelay`, `sys_uart_printf`→our SRAM log via a new `logf_v()` in `lib.c`, `memcpy` from lib) plus the 24-word `dram_para` blob (= stock's, board values not vendor bytes). `init_DRAM` returns size-in-MB (0 on fail), same contract as the C driver, so `sunxi_dram_init()` and `main.c` are unchanged.
+
+**The toolchain wrinkle.** The HAL's `.S` uses T-Head C906 custom instructions (`lrbu`/`srb`/`extu`/`swia`/`ldd`/`lwd`/…) that stock `riscv64-elf-gcc` can't assemble. The Xuantie toolchain lives on the bench box **mars**; the right `-march` there is `rv64gc_xtheadba_xtheadbb_xtheadmemidx_xtheadmempair` (V3.2.0; xfel's `rv64gvxthead` is V2.2.4-only). Assembled `mctl_hal.o` on mars (`.text` just 11.4 KB), copied it back. The Makefile builds the `.o` via `XUANTIE_CC=…`; **both `mctl_hal.S` and `mctl_hal.o` are gitignored** (vendor-derived bytes — same standing rule as `stock/`).
+
+**It works.** Under FEL (`boot0-try.sh test`): `[AUTO DEBUG] single rank and full DQ!` — the auto-scan that failed `DX0=3` now *succeeds* — then `DRAM SIZE = 64 M`, `DRAM simple test OK`, `DRAM 64 MB, 5 ms`. Flashed to NOR over FEL (`boot0-write.sh`, gated on v2, auto-backed-up, verified 48 KB + tail unchanged). Power-cycled: **dark ~3 s (fel-window self-heal) → our firmware's UI.** The standalone path is end-to-end: BROM → our boot0 (vendor-HAL DRAM) → selector → HUFW, with **zero vendor bytes in the image.**
+
+**Also banked.** The `mkimage.py` eGON fix (length `0xC000`, additive checksum over the 48 KB region with the field held at `0x5F0A6C39` — re-confirmed against v2) that had been sitting uncommitted.
+
+**Where it stands / next.** bench-queue entry 6 is **done**. Remaining: the stock-boot end-to-end proof (expect `record derived sid=…` + stock UI), the unresolved "our `fel_enter` doesn't enumerate on NOR" quirk (matters only for the FEL-window recovery tier — the clip is the reliable reflash path regardless), and the in-car unit tests. The unit is healthy on our firmware; `restore-v2-20261209.bin` and the per-step boot0-area backups are the recovery points.
+
+## 2026-12-09 (evening): the stock-fallback path — one real bug fixed, the SID ruled out, and a visibility wall
+
+**Goal.** Prove the *other* half of boot0's job: that the hold-bar "boot stock once" path works — i.e. `load_stock` unpacks Melis, `derive_record` writes the right 8-byte record from the chip's own SID, and stock Melis accepts it and rises. The morning session proved the *ours* half (cold-boot to HUFW); this was the stock half.
+
+**First hardware run of `load_stock` — found a real bug.** The package-header guard bounded the item directory at 512 bytes (`64 + count*368 > 512`), but a 2-item stock package needs 800, so it rejected the *valid* package (`B0_E_PKG`) before reaching the derivation. The directory can run past the 512-byte header into the body (read just below), so the bound is the package `size`, not 512. Fixed (`> size`). This had never run on hardware before — the DRAM blocker masked it until the morning.
+
+**Made the stock path safe + readable.** Added a fallback: if the user explicitly asked for stock (hold-bar writes `GP5_STOCK1`) and `load_stock` fails, boot our firmware instead of parking dark in FEL. `GP5_TRYING` (ours just hung) is deliberately not retried. This turns a stock failure into a readable signal (our UI returns) and keeps the hold-bar recovery from ever bricking to dark.
+
+**The stock proof failed — dark.** With the fix flashed, hold-bar → dark (buttons lit), stayed dark. Because of the new fallback, dark (not our UI) means `load_stock` *succeeded* and jumped to Melis, and **Melis rejected/hung** — pointing at the record.
+
+**Ruled out the SID read.** `derive_record` reads the chip SID at `0x03006200`. Built a diagnostic boot0 hardcoding the bench SID (`0x93407400`), keeping K from the runtime melis. Result: **still dark.** So the runtime SID read is *not* the culprit.
+
+**Proved the rest of the chain offline.** Compiled boot0's *own* `LzmaDec.c` for the host and ran it against the real melis-lzma item in a NOR dump: decoded **2,240,328 bytes** (exact), `opensbi` at +4 (gate ✓), `CHKv1.0` at +28 ✓, **K = 0xe9** ✓, and `derive_record` → **`005241579de90000`**, byte-identical to `record.h`. So the melis unpack, K, gate, and record logic are all correct — with boot0's own decoder, on the real data.
+
+**The visibility wall.** Every link is provably correct, yet Melis dies at NOR-run time, and I cannot observe it: the SRAM log would answer instantly, but the unit hangs after the stock jump, and the FEL window won't enumerate (the morning's open quirk) — and even a *fixed* FEL window wouldn't help, because the failure is in the NOR-run boot, not the FEL-caught boot. The only way to see NOR-run state is to have boot0 write it somewhere the clip can read afterward.
+
+**Where it stands.** The standalone milestone — *our own boot0, zero vendor bytes, cold-boots our firmware from NOR* — is done, proven, committed, pushed. The stock-*fallback* path's record derivation is proven correct offline; what remains is a runtime hang in the NOR-run stock boot that needs a purpose-built logging tool (a small NOR-breadcrumb write in `load_stock`/`start_stock`: SID, record, progress code → a scratch sector, clip-read after the hang). That's tomorrow's focused session. Committed tonight: the header-bound fix and the stock-failure fallback (both real), diagnostic reverted. The bench unit's NOR still holds the *diagnostic* boot0 (hardcoded SID) — it cold-boots HUFW fine; the clean build (`0x98cc80f8`) gets flashed alongside the breadcrumb tool next session.
+
+## 2026-12-30: picking it back up (desk only) — a likely cause for the stock hang, and a safer install
+
+Nothing here has run on hardware. Checklist for the bench: [`session-a.md`](session-a.md).
+
+- **The stock hang.** With the Xuantie disassembler on both sides of the handoff:
+  Melis's early console takes the first UART whose clock gate boot0 left open, and
+  with none open it computes a base that isn't a UART and polls it with no timeout.
+  Stock boot0 switches UART3 on. Ours switched none on. `uart3_init()` now does what
+  stock's does. `boot0-try.sh stock` and `stock-nouart` test exactly that difference
+  over FEL. Details: [`boot0-handoff.md`](boot0-handoff.md#the-console-uart).
+- **A wrong line in our notes.** The call we had down as an "early-FEL check"
+  (`0x28c42`) is stock's board init: chip type, voltage and codec trims, clocks.
+- **The header record is per chip type, not per unit.**
+- **Correction to 2026-12-09:** "zero vendor bytes in the image" was wrong. The DRAM
+  HAL linked that day is vendor code, about half of our boot0. The image can't be
+  published as it is.
+- **Install route.** `mkinstall.py` now defaults to the user's own stock boot0 with
+  our FEL window and selector patched in. Built from `LTTF133.img`, it comes out
+  byte-identical to the one the bench proved in November. Our own boot0 stays as
+  `--boot0 own`, marked experimental.
+- **A build trap.** `make -C tools/fel/boot0` with no target only made the HAL file,
+  not boot0, so `mkinstall.py` could have shipped a stale one. Fixed.
+- **The bench unit's stage two is still the 2026-11-28 build** (172,604 bytes). None
+  of the Dec 8 work (audio behind our screens, mic, standby, USB backup) has run yet.
+- **Bench scripts run on Linux** now, with `clip-restore.sh` for the
+  backup/write/verify round.
+
+## 2026-12-30 (night): our own boot0 starts stock
+
+[Session A](session-a.md), steps 1 to 5. The UART finding above holds on hardware.
+
+- Clip: v2 boot0 back on the flash. Only the 48 KB was written, after two identical
+  full reads; a full readback matches `restore-v2-20261209.bin`.
+- `boot0-try.sh test`: 64 MB, 2,240,328 bytes, record `005241579de90000`, result 0.
+  The boot0 built with the Xuantie gcc on Linux works.
+- **`boot0-try.sh stock`: the stock UI came up**, for the first time from our own
+  boot0. Radio and Settings work.
+- **`boot0-try.sh stock-nouart`: dark**, the FEL device still listed on USB but not
+  answering. Same binary, only the UART setup skipped. So that was the hang.
+- The Linux bench scripts (`fel-catch.sh`, `boot0-try.sh`) work; every catch was
+  first time.
+- Still open: the same from the flash, and our boot0's own FEL window.
+
+## 2026-12-30 (late night): **a stock unit installed our firmware from a USB stick**
+
+Bench session B, [bench queue](bench-queue.md) entry 5, on the bench unit clipped back
+to exact stock (`after.bin`, full readback matched).
+
+| Stick image | Time | Result |
+|---|---|---|
+| the vendor's `LTTF133.img`, untouched | 45-60 s | normal update, stock came back (chip not read) |
+| ours from `mkupdate.py` (own container, 8 items) | ~5 s | **nothing written**: both areas still stock in two matching reads |
+| the vendor's file with our parts swapped in (`graft.py`), boot0 included | ~45 s | **our home screen** |
+
+- After the third, `fel-catch.sh` caught the FEL window and a full read over USB
+  (41 s) matched the image: boot0, stock software, stage one, stage two.
+- **Correction to 2026-12-02.** "It was never our image" was wrong. The
+  "vendor-exact" control was the vendor's payloads in *our* container, so it shared
+  our container's fault. The unit wasn't the blocker.
+- Not known: which container difference matters. Ours has an image size of 0 in the
+  header, a `___VER` item the vendor's lacks, and 8 items instead of 26.
+  `sim_flash.py` passes both, so a pass there doesn't show that an image will install.
+- `graft.py` keeps the vendor's container, partition table and download map. Stage two
+  goes in the zero tail of `DATA_UDISK`; `MELIS_PKG` grows by 8 KB to carry stage one
+  and moves to the end of the file; two word sums and the image size are updated.
+- **The uninstall stick works too (2026-12-31).** Stock started once from our firmware,
+  then the vendor's untouched `LTTF133.img`: 45-60 s, and after a power cycle stock came
+  up directly. Seen on the screen; the chip wasn't read afterwards.
+- `mkinstall.py` now builds its image with `graft.py`.
+- **Second install (2026-12-31), with `mkinstall.py`'s own output:** the December stage two,
+  built with the Xuantie gcc, on the unit the uninstall stick had put back to stock. Our
+  home screen came up, and again after a power cycle; touch and the UI are good. First run
+  of that build on hardware. Its queued features (bench entries 1-4 and 7) are untested.
+- Guide for other people: [`install-from-usb.md`](install-from-usb.md).

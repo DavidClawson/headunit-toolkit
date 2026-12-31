@@ -12,11 +12,10 @@ text** with a live crop-and-scale preview, and download a patched image. No
 install, no CLI — it runs entirely client-side (Pyodide/WASM), so **your
 firmware is never uploaded anywhere.**
 
-> 🙋 **Help wanted — the USB flasher.** Stock firmware accepts an all-our-own-bytes
-> `LTTF133.img` and launches its flasher, but the write never lands on our (already
-> converted) bench unit — even a vendor-exact control writes nothing. If you have a
-> **pristine stock** unit, [issue #20](https://github.com/DavidClawson/headunit-toolkit/issues/20)
-> needs a single test. Tooling + full write-up: [`tools/webflash/`](tools/webflash/).
+> 🆕 **The open firmware installs from a USB stick (Dec 2026).** On our bench unit a stick
+> took stock to our firmware and back again, with no case opening. **Experimental, one
+> unit so far:** [`docs/install-from-usb.md`](docs/install-from-usb.md). If you have a
+> spare JOY-W022 or a close relative, we'd love to hear how it goes.
 
 ---
 
@@ -96,9 +95,9 @@ the amp's standby control, Android Auto, and wireless CarPlay
 ([`docs/strategy.md`](docs/strategy.md)). Help is welcome:
 see the [open issues](https://github.com/DavidClawson/headunit-toolkit/issues).
 
-**Getting started:** the first FEL entry needs the case open and a SOIC-8 clip on
-the SPI NOR (once). After that, everything runs over the front USB port. Start
-with [`tools/fel/README.md`](tools/fel/README.md),
+**Getting started:** [install it from a USB stick](docs/install-from-usb.md). That also
+opens the USB recovery window, so development runs over the front USB port. A
+SOIC-8 clip is still the last-resort recovery. For development, start with [`tools/fel/README.md`](tools/fel/README.md),
 [`docs/display.md`](docs/display.md),
 [`docs/boot-and-recovery.md`](docs/boot-and-recovery.md) and
 [`docs/mcu-protocol.md`](docs/mcu-protocol.md). **Use a bench unit, not the
@@ -197,8 +196,11 @@ this is exactly the stage where real-hardware data is most valuable.
 | [`docs/first-flash-bench.md`](docs/first-flash-bench.md) | first-flash bench checklist (USB update, verify, recover) |
 | [`docs/devlog.md`](docs/devlog.md) | dated bench-test log — what was validated on real hardware, and the lessons |
 | [`docs/bench-queue.md`](docs/bench-queue.md) | tests built and waiting for the bench: what to run and what counts as a pass |
+| [`docs/install-from-usb.md`](docs/install-from-usb.md) | install the open firmware from a USB stick, and uninstall it |
+| [`docs/session-a.md`](docs/session-a.md) | bench record: our own boot0 starts stock (2026-12-30) |
 | [`docs/feature-ideas.md`](docs/feature-ideas.md) | demand-backed roadmap (from user-complaint research) |
 | [`docs/strategy.md`](docs/strategy.md) | goals: two tracks, and how we'll keep CarPlay/AA in our own firmware |
+| [`docs/standalone-install-tests.md`](docs/standalone-install-tests.md) | test strategy for a standalone (no-manufacturer) install; derived-record RE findings + `tools/re/` helpers |
 | [`docs/legal-and-scope.md`](docs/legal-and-scope.md) | what you can and can't ship |
 
 ## Safety in one line

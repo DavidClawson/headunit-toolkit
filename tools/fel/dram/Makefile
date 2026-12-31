@@ -1,5 +1,5 @@
 # DRAM programs for FEL (load/run with tools/fel/felrun.py). Needs riscv64-elf-gcc.
-CROSS ?= riscv64-elf-
+include ../cross.mk
 CFLAGS = -march=rv64gc_zicsr -mabi=lp64d -mcmodel=medany -O2 -ffreestanding \
          -fno-builtin -nostdlib -nostartfiles -Wall -Wextra -fno-tree-loop-distribute-patterns
 LDFLAGS = -T dram.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments

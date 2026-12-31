@@ -13,9 +13,14 @@ n = (len(img) + 0x1FFF) & ~0x1FFF
 if n > 0xC000:
     sys.exit(f"{src}: {len(img)} bytes, more than the 48 KB boot0 area")
 img += bytes(n - len(img))
-struct.pack_into("<I", img, 16, n)
+img += b"\xff" * (0xC000 - len(img))
+# Length + additive checksum over the WHOLE 48 KB region, exactly like the stock
+# boot0 the boot ROM accepts: [16:20] = 0xC000 and [12:16] = the sum over the
+# whole region with the checksum field held at 0x5F0A6C39 while summing. With
+# length == whole region, the "sum over length bytes" and "sum over the region"
+# readings of the ROM's check coincide, so this is right under either one.
+struct.pack_into("<I", img, 16, 0xC000)
 struct.pack_into("<I", img, 12, 0x5F0A6C39)
-struct.pack_into("<I", img, 12, sum(struct.unpack(f"<{n // 4}I", img)) & 0xFFFFFFFF)
-img += b"\xff" * (0xC000 - n)
+struct.pack_into("<I", img, 12, sum(struct.unpack(f"<{len(img) // 4}I", img)) & 0xFFFFFFFF)
 open(out, "wb").write(img)
-print(f"{out}: {len(img)} bytes, eGON length {n:#x}, checksum {struct.unpack_from('<I', img, 12)[0]:#010x}")
+print(f"{out}: {len(img)} bytes, eGON length 0xc000, checksum {struct.unpack_from('<I', img, 12)[0]:#010x}")

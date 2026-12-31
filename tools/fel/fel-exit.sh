@@ -15,8 +15,8 @@ B="${1:-$NOR/fel-backup-latest.bin}"
 [ -f "$B" ] || { echo "Backup not found: $B"; exit 1; }
 [ "$(dd if="$B" bs=1 skip=4 count=8 2>/dev/null)" = "eGON.BT0" ] || { echo "$B has no boot0 header; refusing."; exit 1; }
 
-P="$(ls /dev/cu.usbmodem* 2>/dev/null | head -1 || true)"
-[ -n "$P" ] || { echo "No Pico found at /dev/cu.usbmodem*"; exit 1; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/host.sh"
+P="$(pico_port)" || exit 1
 F=(flashrom -p "serprog:dev=$P:115200,spispeed=4M" -c "XM25QH128C/XM25QH128D")
 
 read -r -p "12 V unplugged and clip seated (red = pin 1)? [y/N] " ok

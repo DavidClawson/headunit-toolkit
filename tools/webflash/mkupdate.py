@@ -9,10 +9,10 @@ into the unused NOR gaps:
     stage two (HUS2)  -> phys 0xD20000  (inside 'ROOTFS', the unused MINFS tail)
 
 Its boot0 item is either the unit's current boot0 (the updater then skips it:
-the bench test, docs/bench-queue.md entry 5) or our own boot0
-(tools/fel/boot0/boot0.img, the install: the picker, written verbatim).
-It never ships a vendor boot0. (Older note: installing the selector was left to a first-run
-step in our own firmware, so no vendor bytes are ever redistributed.
+the bench test, docs/bench-queue.md entry 5) or one that installs the picker,
+written verbatim: the user's stock boot0 with our selector patched in
+(tools/fel/bootsel/mkboot0.py) or our own (tools/fel/boot0/boot0.img). Both of
+those contain vendor code, so images carrying them stay on the user's computer.
 
     python3 tools/webflash/mkupdate.py \
         --stage1 tools/fel/dram/stage1.fw \
@@ -26,6 +26,7 @@ import argparse, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.getcwd())      # so `headunit` resolves when run from repo root
 import sunxi_update as su
+from boot0_kind import kind
 
 # Physical NOR targets for our pieces, and how much to erase around each.
 STAGE1_PHYS = 0x120000
@@ -64,9 +65,13 @@ def main():
         sys.exit(f"{a.boot0}: not a boot0 image (no eGON.BT0 header)")
     if len(b0) != 0xC000:
         sys.exit(f"{a.boot0}: expected 0xC000 (48 KB), got {len(b0):#x}")
-    print("boot0 item: " + ("our own boot0 (HUB0): this image INSTALLS the picker"
-                            if b0[0x30:0x34] == b"HUB0" else
-                            "a stock boot0: the updater skips it if it matches the unit's"))
+    k = kind(b0)
+    if k is None:
+        sys.exit(f"{a.boot0}: bad eGON length or checksum: the boot ROM would not start it")
+    print("boot0 item: " + {
+        "own": "our own boot0 (HUB0): this image INSTALLS the picker. It links vendor DRAM code: don't publish it",
+        "patched": "stock boot0 + our selector: this image INSTALLS the picker. Vendor code: don't publish it",
+        "stock": "a stock boot0: the updater skips it if it matches the unit's"}[k])
 
     items = []
     # Version gate bypass.

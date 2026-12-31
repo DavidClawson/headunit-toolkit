@@ -1,4 +1,4 @@
-CROSS ?= riscv64-elf-
+include ../cross.mk
 stub.bin: stub.S fwboot.h
 	$(CROSS)gcc -march=rv64gc -mabi=lp64d -nostdlib -nostartfiles -Wl,-Ttext=0x2b800 \
 	  -Wl,--defsym=orig_check=0x24d38 \

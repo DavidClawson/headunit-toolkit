@@ -3,6 +3,7 @@
 
     tools/fel/bootsel/mkboot0.py <nor-backup.bin>                 # -> boot0-fw.bin
     tools/fel/bootsel/mkboot0.py <nor-backup.bin> --no-selector  # FEL window only
+    tools/fel/bootsel/mkboot0.py <LTTF133.img>                    # from the update image
 
 Takes boot0 (first 48 KB) from a full NOR backup, checks it is the stock
 image this patch was written against, inserts stub.bin at 0x2b800, redirects
@@ -48,9 +49,16 @@ def main():
         a.out = os.path.join(HERE, "boot0-felwin.bin" if a.no_selector else "boot0-fw.bin")
 
     subprocess.run(["make", "-s", "-C", HERE, "stub.bin"], check=True)
+    cross = subprocess.run(["make", "-s", "-C", HERE, "print-cross"], check=True,
+                           capture_output=True, text=True).stdout.strip()
     stub = open(os.path.join(HERE, "stub.bin"), "rb").read()
 
-    img = bytearray(open(a.backup, "rb").read()[:0xC000])
+    raw = open(a.backup, "rb").read()
+    if raw[:8] == b"IMAGEWTY":
+        sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+        from headunit import ImageWTY
+        raw = bytes(ImageWTY.from_path(a.backup).read("boot0_nor.fex"))
+    img = bytearray(raw[:0xC000])
     if img[4:12] != b"eGON.BT0":
         sys.exit("no eGON.BT0 header at offset 4 (header erased? use a pre-fel backup)")
     length = struct.unpack("<I", img[16:20])[0]
@@ -72,7 +80,7 @@ def main():
     img[s:s + len(stub)] = stub
     img[CALL_AT - LOAD:CALL_AT - LOAD + 4] = struct.pack("<I", jal(CALL_AT, STUB_AT))
     syms = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(
-        ["riscv64-elf-nm", os.path.join(HERE, "stub.elf")], capture_output=True, text=True, check=True).stdout.splitlines()
+        [cross + "nm", os.path.join(HERE, "stub.elf")], capture_output=True, text=True, check=True).stdout.splitlines()
         if len(l.split()) == 3}
     assert syms["stub"] == STUB_AT
     tramp = syms["fel_tramp"]

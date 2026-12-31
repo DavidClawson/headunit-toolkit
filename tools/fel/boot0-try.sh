@@ -5,6 +5,7 @@
 #
 #   tools/fel/boot0-try.sh test    # clocks, DRAM, read + unpack stock, return, print the log
 #   tools/fel/boot0-try.sh stock   # ... and start stock (the USB link drops: watch the screen)
+#   tools/fel/boot0-try.sh stock-nouart   # the same with no UART on: expected to hang (docs/session-a.md)
 #   tools/fel/boot0-try.sh ours    # start our firmware from NOR as the picker would
 #   tools/fel/boot0-try.sh pick    # the power-up decision, without the FEL window
 #   tools/fel/boot0-try.sh log     # print the log of the last run (it stays in SRAM)
@@ -13,9 +14,9 @@ XFEL="${XFEL:-$HOME/src/xfel/xfel}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN="$HERE/boot0/boot0.bin"
 case "${1:-test}" in
-	test) MODE=1 ;; stock) MODE=2 ;; ours) MODE=3 ;; pick) MODE=4 ;;
+	test) MODE=1 ;; stock) MODE=2 ;; stock-nouart) MODE=5 ;; ours) MODE=3 ;; pick) MODE=4 ;;
 	log) MODE= ;;
-	*) echo "usage: $0 test|stock|ours|pick|log" >&2; exit 2 ;;
+	*) echo "usage: $0 test|stock|stock-nouart|ours|pick|log" >&2; exit 2 ;;
 esac
 print_log() {
 	T=$(mktemp)

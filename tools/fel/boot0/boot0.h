@@ -9,6 +9,7 @@
 #define B0_RUN_STOCK    2   /* FEL: ... and start stock */
 #define B0_RUN_OURS     3   /* FEL: start ours as the picker would (GP5, watchdog) */
 #define B0_PICK         4   /* FEL: the NOR-boot decision without the FEL window */
+#define B0_STOCK_NOUART 5   /* FEL: as RUN_STOCK but no UART on: should hang (docs/session-a.md) */
 
 #define B0_MAGIC        0x30425548      /* "HUB0" at 0x20030: marks our boot0 */
 #define B0_VERSION      1

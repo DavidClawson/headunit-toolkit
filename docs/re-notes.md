@@ -98,3 +98,43 @@ reusable, a host module wraps it; if not, drive the RTL8723AS BT stack a layer
 lower. Also open: does this stack hold a **second** simultaneous BT device (the
 OBD dongle) alongside the phone, and how does WiFi/BT coexistence behave — both
 bench tests. See the two candidate apps in [lua-host.md](lua-host.md).
+
+## The boot0 header record — cracked (2026-12-08)
+
+Stock Melis refuses to boot unless boot0 hands it an 8-byte "header record" at
+image offset `+36`. The check lives in the unpacked Melis at `0x4000aaec` (record
+read at `0x4000ab18`). Full write-up: [standalone-install-tests.md](standalone-install-tests.md).
+The durable facts:
+
+**Toolchain (the unlock).** The check uses C906 **M-mode/vendor custom-0 instructions**
+(opcode `0x0b`) that generic binutils/capstone/Ghidra show as `.insn`. The Xuantie-900
+toolchain decodes them — but only when the ISA is in the ELF attributes. Raw-binary mode
+shows `.insn`; assemble the bytes with `riscv64-unknown-elf-gcc -mcpu=c906 -c` (stamps
+`xtheadmemidx`/`xtheadbb`/… into `.riscv.attributes`), then `objdump -D` decodes
+(`th.lrbu`, `th.srb`, `th.extu`, …). Unpack Melis with
+[`tools/re/melis_check.py`](../tools/re/melis_check.py).
+
+**The algorithm.** K = XOR of a 16-byte rodata buffer at Melis `0x4000b8f8` (`0xe9` in
+this firmware). SID `0x200` = the `0x03006200` fuse (four LE words; `carplay.c` reads it):
+
+| record byte | value |
+|---|---|
+| `[+36]` | `0x00` |
+| `[+37]` | `0x52` — type `0x5`, count `2` |
+| `[+38..39]` | `0x5741` — `"AW"` |
+| `[+40]` | `((SID[0x200] >> 8) & 0xFF) ^ K` |
+| `[+41]` | `(SID[0x200] & 0xFF) ^ K` |
+| `[+42..43]` | `0x00 0x00` |
+
+Gates: skip everything if `SID[0x200][15:0] == 0` (`th.extu`); `hardware error 4` if
+`SID[0x2e0][31:24] != 0`; errors 1/2/3 for the `"AW"`/count, type, and tail-mismatch
+cases.
+
+**Verified.** Bench SID `0x200` = `0x93407400`, K = `0xe9` → record
+`00 52 41 57 9d e9 00 00`, byte-identical to the vendor's `record.h`. K is confirmed
+independently (rodata XOR), not back-solved.
+
+**Consequence.** Our boot0 derives the record at runtime (`derive_record()` in
+`tools/fel/boot0/main.c`) from the chip's own SID + the firmware's own buffer — **no
+vendor bytes in the install image**, which is what makes a truly standalone
+(manufacturer-free) install possible.

@@ -212,7 +212,9 @@ the car (say, in the garage) gets grabbed.
 ## 5. Does a stock unit take our files from a USB stick?
 
 - **Branch / commit:** `carplay-net` (this entry; no firmware change)
-- **Status:** waiting for the bench (queued 2026-12-08)
+- **Status:** **a stick install works on stock, 2026-12-30**, with an image from
+  `tools/webflash/graft.py`. The `mkupdate.py` image below writes nothing.
+  The uninstall stick works too (2026-12-31). See the [devlog](devlog.md).
 - **Needs:** the SPI clip and Pico (`boot-and-recovery.md`), a FAT32 stick,
   the stock `stock/LTTF133.img`, about 45 minutes.
 
@@ -273,6 +275,23 @@ Keep it handy.
 6. **Put the bench unit back.** `$F -w stock/nor/pre-stick-1.bin`, clip off,
    power on: FEL window, then ours, as before this test.
 
+**Then the real install stick (added 2026-12-30).** Only if steps 3 to 5 passed,
+before step 6. Step 4's image leaves boot0 alone; this one replaces it with the
+patched stock boot0, whose fallbacks are proven.
+
+```sh
+python3 tools/webflash/mkinstall.py stock/LTTF133.img     # -> build/install/
+```
+
+- Install stick on exact stock. Expect a restart into **our** home screen. Pull
+  the stick, or leave it in to run entry 7's backup.
+- `fel-catch.sh` and a power cycle: the FEL window catches.
+- Hold the status bar 3 s: stock starts. Then the uninstall stick: stock on every
+  boot, and a clip read has stock's boot0 (`after.bin`'s first 48 KB) again.
+- The stick carries a newer stage two (Dec 8 code, Dec 30 build) than the unit has
+  run. If our screen doesn't come up, the watchdog should fall back to stock: that
+  is a stage-two problem, not an install failure.
+
 **Pass.** Steps 3 and 4 take tens of seconds, step 4's check prints three
 `True`, and step 5 shows the stage-two area cleared. Then the stick install
 and the uninstall both work on a stock unit, and the blocker was our
@@ -284,10 +303,39 @@ and timing either way.
 
 ## 6. Our own boot0, over FEL (nothing written to the flash)
 
-- **Branch / commit:** `boot-picker` (see the PR)
-- **Status:** waiting for the bench (queued 2026-12-08)
-- **Needs:** the bench unit as it is today (patched stock boot0, FEL window),
-  the USB cable for FEL. No clip needed: nothing is written.
+- **Branch / commit:** `standalone-install-tests` (PR link on GitHub)
+- **Status:** **DONE — our own boot0 cold-boots our firmware from NOR** (2026-12-09).
+  The DRAM auto-scan blocker is solved. Root cause: the U-Boot C driver
+  (`dram_sun20i_d1.c`) is a *mistranslation* of the vendor HAL — its
+  `auto_scan_dram_config` failed (`DX0=3/DX1=0`, 0 MB) on FEL **and** on a real
+  NOR power-on (option **(a)** tested FALSE via clip: the scan does not pass
+  outside FEL). The fix is option **(c)**: link the vendor's own `mctl_hal.S`
+  — the exact code stock boot0 runs on this board — instead of the C driver
+  (glue in `third_party/dram/dram_hal.c`; the `.S`/`.o` are built from a local
+  xfel checkout with the Xuantie toolchain and are gitignored). Under FEL the
+  HAL brings DRAM up (`single rank and full DQ`, **64 MB**, simple write test
+  OK); flashed to NOR, the unit cold-boots straight to our UI. The parameter
+  blob is byte-identical to stock boot0's `dram_para` at `0x38`. Full detail:
+  `docs/devlog.md` 2026-12-09 + `docs/standalone-install-tests.md`.
+- **Needs:** nothing — done. (History: the blocker was scoped as options
+  (a)/(b)/(c) on 2026-12-08; (a) was disproven, (c) landed.)
+- **Follow-up (2026-12-09 evening) — the stock-fallback path.** The *ours* half is
+  done; the hold-bar "boot stock once" half is not. First hardware run of
+  `load_stock` found + fixed a package-header bound bug (directory capped at 512 B;
+  a 2-item package needs 800 → bound it by package `size`), and added a safe
+  fallback (stock fail → boot ours, never dark). The record chain (melis unpack, K,
+  gate, derive) is **proven correct offline** with boot0's own `LzmaDec` (2,240,328
+  bytes, K=0xe9, record `005241579de90000` == `record.h`), and the runtime SID read
+  is **ruled out** (hardcoded bench SID → still dark). What's left: the NOR-run
+  stock boot hangs — `load_stock` succeeds, jumps to Melis, Melis dies dark. It's
+  unobservable as-is (SRAM log unreachable: unit hangs post-jump; the FEL window
+  won't enumerate). **Next:** add NOR-breadcrumb logging to boot0's stock path
+  (SID/record/progress → a scratch sector, clip-read after the hang). Detail:
+  `docs/devlog.md` 2026-12-09 (evening).
+- **Update (2026-12-30): cause found and fixed, confirmed over FEL.** Our
+  boot0 left every UART off, and Melis waits forever on one it expects to be on
+  ([`boot0-handoff.md`](boot0-handoff.md#the-console-uart)). Record:
+  [`session-a.md`](session-a.md). Left: the same from the flash (its step 6).
 
 **What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
 boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM
