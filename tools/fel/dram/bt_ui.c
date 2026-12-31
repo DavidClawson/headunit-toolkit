@@ -8,8 +8,9 @@
 #include "bt.h"
 #include "tuner.h"
 #include "bt_ui.h"
+#include "settings.h"
 
-enum { B_PREV = 1, B_PLAY, B_NEXT, B_VOLDN, B_VOLUP, B_MUTE, B_END };
+enum { B_PREV = 1, B_PLAY, B_NEXT, B_VOLDN, B_VOLUP, B_MUTE, B_BT, B_AUTO, B_END };
 #define ACCENT 0x1971c2
 #define BTN 0x2b3a5c
 
@@ -17,6 +18,7 @@ static unsigned shown_s = ~0u;
 
 static void rect(int id, int *x, int *y, int *w, int *h)
 {
+	if (id == B_BT || id == B_AUTO) { *y = 96; *h = 64; *w = 260; *x = id == B_BT ? 700 : 980; return; }   /* the two switches */
 	*y = 420; *h = 110; *w = 200;
 	if (id <= B_NEXT) { *x = 300 + (id - B_PREV) * 240; return; }
 	*y = 570; *h = 90;
@@ -79,11 +81,13 @@ static void centred(const char *s, int y, int big, uint32_t c)
 
 void bt_ui_draw(int pressed)
 {
-	const char *st = !bt.connected ? "No phone connected yet: it reconnects by itself"
+	const char *st = cfg.bt_off ? "Bluetooth is off" : !bt.connected ? "No phone connected"
 	               : bt.playing ? "Bluetooth: playing" : "Bluetooth: paused";
 	gfx_text(260, 112, st, &font16x32, 1, bt.connected ? 0x74c0fc : 0x8aa0c8);
 	if (bt.title[0]) centred(bt.title, 180, 1, 0xffffff);
-	else centred(bt.connected ? "Press Play" : "Pair or connect your phone to \"CAR BT\"", 196, 0, 0xc8d4ec);
+	else centred(cfg.bt_off ? "Turn Bluetooth on to use your phone" : bt.connected ? "Press Play" :
+	             cfg.bt_manual ? "Tap Connect, or pick \"CAR BT\" on your phone" : "Pair or connect your phone to \"CAR BT\"",
+	             196, 0, 0xc8d4ec);
 	if (bt.artist[0]) centred(bt.artist, 262, 0, 0x74c0fc);
 	if (bt.album[0]) centred(bt.album, 300, 0, 0x8aa0c8);
 	/* progress */
@@ -96,7 +100,9 @@ void bt_ui_draw(int pressed)
 	if (bt.len) { fmt_t(s, bt.len); gfx_text(1180 - gfx_text_w(s, &font8x16, 1), 374, s, &font8x16, 1, 0xc8d4ec); }
 
 	button(B_PREV, "|<<", pressed == B_PREV, BTN);
-	button(B_PLAY, bt.playing ? "Pause" : "Play", pressed == B_PLAY, ACCENT);
+	button(B_PLAY, !bt.connected && !cfg.bt_off ? "Connect" : bt.playing ? "Pause" : "Play", pressed == B_PLAY, ACCENT);
+	button(B_BT, cfg.bt_off ? "Bluetooth: off" : "Bluetooth: on", pressed == B_BT, cfg.bt_off ? BTN : 0x2f6b3a);
+	button(B_AUTO, cfg.bt_manual ? "Auto-connect: off" : "Auto-connect: on", pressed == B_AUTO, cfg.bt_manual ? BTN : 0x2f6b3a);
 	button(B_NEXT, ">>|", pressed == B_NEXT, BTN);
 	button(B_VOLDN, "Vol -", pressed == B_VOLDN, BTN);
 	button(B_VOLUP, "Vol +", pressed == B_VOLUP, BTN);
@@ -122,7 +128,9 @@ int bt_ui_press(int id)
 {
 	switch (id) {
 	case B_PREV: bt_prev(); break;
-	case B_PLAY: play_pause(); break;
+	case B_PLAY: if (!bt.connected) bt_connect(); else play_pause(); break;
+	case B_BT: cfg.bt_off = !cfg.bt_off; bt_policy(cfg.bt_off, cfg.bt_manual); break;
+	case B_AUTO: cfg.bt_manual = !cfg.bt_manual; break;   /* applies from the next power-up or wake */
 	case B_NEXT: bt_next(); break;
 	case B_VOLDN: sound_step(-1); break;
 	case B_VOLUP: sound_step(1); break;
@@ -132,7 +140,7 @@ int bt_ui_press(int id)
 }
 
 int bt_ui_knob(int dir) { sound_step(dir); return 1; }
-int bt_ui_knob_push(void) { play_pause(); return 1; }
+int bt_ui_knob_push(void) { if (!bt.connected) bt_connect(); else play_pause(); return 1; }
 
 int bt_ui_tick(void)
 {

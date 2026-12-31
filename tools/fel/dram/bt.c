@@ -123,3 +123,42 @@ int bt_poll(void)
 	}
 	return ch;
 }
+
+/* ---- who may connect (2026-12-08). The module keeps its own pairing list and reconnects the
+   last phone by itself as soon as it has power, whatever we run. Two switches, kept by the caller:
+   off: disconnect and AT#CB; on again: AT#CA (the stock app's Bluetooth on/off pair: it sends
+        CA then CC to switch on, CD then CB to switch off; not yet confirmed on the bench).
+   manual (auto-connect off): a connection that appears within BT_AUTO_MS of power-up or a wake,
+        without our asking (AT#CC), is the module's own reconnect: drop it. Later connections
+        (the user picking the car on the phone) stay. */
+#define BT_AUTO_MS 30000u
+static int pol_off, pol_manual, was_conn, sent_off;   /* sent_off: we switched the module off (CB) */
+static uint32_t pol_t0, asked_ms;
+static int asked;
+
+void bt_policy(int off, int manual)
+{
+	pol_off = off; pol_manual = manual;
+	pol_t0 = millis(); asked = 0; was_conn = bt.connected;
+	if (off) { bt_cmd("CD"); bt_cmd("CB"); bt.connected = bt.playing = 0; sent_off = 1; }
+	else if (sent_off) {                     /* only undo our own CB: at power-up the module is on already,
+	                                            and an unneeded CA could be "discoverable" rather than "on" */
+		bt_cmd("CA"); sent_off = 0;
+		if (!manual) bt_cmd("CC");
+	}
+	logf("bt: policy %s%s\n", off ? "off" : "on", !off && manual ? ", auto-connect off" : "");
+}
+
+void bt_connect(void) { if (!pol_off) { asked = 1; asked_ms = millis(); bt_cmd("CC"); } }
+
+void bt_policy_tick(void)
+{
+	if (bt.connected && !was_conn && !pol_off && pol_manual &&
+	    millis() - pol_t0 < BT_AUTO_MS && !(asked && millis() - asked_ms < BT_AUTO_MS)) {
+		logf("bt: dropping the module's own reconnect (auto-connect off)\n");
+		bt_cmd("CD");
+		bt.connected = bt.playing = 0;
+	}
+	if (bt.connected && !was_conn && pol_off) { bt_cmd("CD"); bt.connected = bt.playing = 0; }   /* off means off */
+	was_conn = bt.connected;
+}

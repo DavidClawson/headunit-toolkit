@@ -15,7 +15,11 @@ typedef struct {
 	uint8_t bright;         /* 1..10; 0 (older records) = 10 */
 	uint8_t no_clicks;      /* touch sounds off (0 = on: the default, and older records) */
 	struct { uint16_t f; char name[24]; } fav[SET_NFAV];
+	/* added 2026-12-08; older (shorter) records load with these 0 */
+	uint8_t bt_off;         /* Bluetooth switched off (AT#CB) */
+	uint8_t bt_manual;      /* auto-connect off: drop the module's own reconnect after power-up or wake */
 } settings_t;
+#define SETTINGS_V1_LEN __builtin_offsetof(settings_t, bt_off)   /* the record before bt_off */
 
 extern settings_t cfg;
 
