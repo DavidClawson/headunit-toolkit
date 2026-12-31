@@ -2280,6 +2280,13 @@ int carplay_init(void)
 
 int carplay_state(void) { return cp_state; }
 
+void carplay_usb_restart(void)
+{
+	if (phase) return;                                   /* only while waiting as host */
+	connected = 0; have_dev = 0; speed = 0;
+	host_up = 0;                                         /* carplay_poll() runs host_start() again */
+}
+
 void carplay_show(int on)
 {
 	if (!on) {

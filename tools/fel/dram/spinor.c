@@ -22,6 +22,9 @@ static inline uint8_t rd8(uintptr_t a) { return *(volatile uint8_t *)a; }
 
 static uint32_t keep[6];
 
+/* SPI0 clock register value: 4 MHz for the firmware; our boot0 raises it */
+uint32_t spinor_clk_reg = 0x80000005u;
+
 /* what we change, put back after each operation */
 static void save_ctrl(void)
 {
@@ -40,7 +43,7 @@ static void setup(void)
 {
 	/* PC2 CLK, PC3 CS0, PC4 MOSI, PC5 MISO, PC6 WP, PC7 HOLD: function 2 */
 	wr32(0x02000060, (rd32(0x02000060) & 0x000000FFu) | 0x22222200u);
-	wr32(0x02001940, 0x80000005u);                     /* SPI0 clock: on, 24 MHz / 6 = 4 MHz */
+	wr32(0x02001940, spinor_clk_reg);                  /* SPI0 clock: on, 24 MHz / 6 = 4 MHz by default */
 	wr32(0x0200196C, rd32(0x0200196C) | 1u | (1u << 16));   /* bus gate + out of reset */
 	wr32(GCR, 1u << 31);                               /* soft reset */
 	for (int i = 0; i < 1000 && (rd32(GCR) & (1u << 31)); i++) udelay(1);

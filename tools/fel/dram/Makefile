@@ -8,13 +8,13 @@ PROGS = stage1 memtest clock dsi1 dsi2 dsion dsi3 dsi4 ui touch touchrate vsync 
 all: $(PROGS:=.bin)
 
 .PRECIOUS: %.elf
-COMMON = start.S lib.c dsi.c display.c gfx.c font8x16.c font16x32.c home.c twi.c gt911.c uart.c mcu.c input.c fw.c bbi2c.c tuner.c radio_ui.c bt.c bt_ui.c call_ui.c spinor.c settings.c settings_ui.c audio.c musb.c
+COMMON = start.S lib.c dsi.c display.c gfx.c font8x16.c font16x32.c home.c twi.c gt911.c uart.c mcu.c input.c fw.c bbi2c.c tuner.c radio_ui.c bt.c bt_ui.c call_ui.c spinor.c settings.c settings_ui.c audio.c musb.c usbms.c fat32w.c backup.c
 # CarPlay receiver pieces: pairing (SRP-6a, Ed25519, X25519, ChaCha20-Poly1305 via Monocypher)
 CRYPTO = bn.c srp.c pair.c hashes.c bplist.c h264dec.c h264.c ve.c video.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
 CARPLAY = carplay.c mic.c $(CRYPTO)
 CARPLAY_H = carplay.h mic.h bn.h srp.h pair.h hashes.h bplist.h h264dec.h h264.h ve.h video.h lib.h display.h gfx.h musb.h twi.h audio.h gt911.h
 
-%.elf: %.c $(COMMON) lib.h dsi.h display.h gfx.h home.h twi.h gt911.h uart.h mcu.h input.h fw.h tuner.h radio_ui.h bt.h bt_ui.h call_ui.h spinor.h settings.h settings_ui.h audio.h musb.h sine256.h bbi2c.h ../bootsel/fwboot.h panel_init.h dram.ld
+%.elf: %.c $(COMMON) lib.h dsi.h display.h gfx.h home.h twi.h gt911.h uart.h mcu.h input.h fw.h tuner.h radio_ui.h bt.h bt_ui.h call_ui.h spinor.h settings.h settings_ui.h audio.h musb.h usbms.h fat32w.h backup.h sine256.h bbi2c.h ../bootsel/fwboot.h panel_init.h dram.ld
 	$(CROSS)gcc $(CFLAGS) -ffunction-sections -fdata-sections $(LDFLAGS) -Wl,--gc-sections -o $@ $(COMMON) $<
 
 %.bin: %.elf

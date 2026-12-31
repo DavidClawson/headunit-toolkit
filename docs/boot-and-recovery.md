@@ -464,6 +464,11 @@ Rollback to the single-image layout: `fw-write.sh dram/app.fw` (must fit 60 KB).
 
 ## Planned: a boot selector
 
+> **Update 2026-12-08:** superseded by the selector patch above, and now by our
+> own boot0 ([`tools/fel/boot0`](../tools/fel/boot0/README.md), untested), which
+> a USB stick can install. How stock boot0 starts Melis:
+> [`boot0-handoff.md`](boot0-handoff.md).
+
 Implementable in u-boot (open source, supports D1/F133): list images on FAT
 storage and chainload the chosen Melis image. With no SD slot and no buttons
 (`gpadc_used=0`, `tkey_used=0`), the toggle would have to be a USB stick or a
