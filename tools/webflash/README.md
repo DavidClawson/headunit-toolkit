@@ -1,5 +1,10 @@
 # webflash — an "all our own bits" USB-update image for the W022
 
+> **2026-12-30: installing from a stick works, with `graft.py`.** It puts our parts
+> inside the user's own `LTTF133.img`. Images in our own container (`mkupdate.py`, and
+> `mkinstall.py`, which still uses it) are accepted but **write nothing**, on exact
+> stock too. The conclusions below that blame the converted unit are wrong.
+
 The stock JOY-W022 auto-updates from a FAT32 stick containing
 `Update/LTTF133.img`: insert, wait ~2 min, it reboots. That updater is
 Allwinner's standard sunxi-sprite (`/mod/update.mod`), invoked by the stock app

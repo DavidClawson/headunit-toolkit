@@ -212,7 +212,9 @@ the car (say, in the garage) gets grabbed.
 ## 5. Does a stock unit take our files from a USB stick?
 
 - **Branch / commit:** `carplay-net` (this entry; no firmware change)
-- **Status:** waiting for the bench (queued 2026-12-08)
+- **Status:** **a stick install works on stock, 2026-12-30**, with an image from
+  `tools/webflash/graft.py`. The `mkupdate.py` image below writes nothing. Left: the
+  uninstall. See the [devlog](devlog.md).
 - **Needs:** the SPI clip and Pico (`boot-and-recovery.md`), a FAT32 stick,
   the stock `stock/LTTF133.img`, about 45 minutes.
 

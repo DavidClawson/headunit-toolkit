@@ -38,6 +38,7 @@ fel_present() {
 chime() {
   if command -v afplay >/dev/null 2>&1; then afplay /System/Library/Sounds/Glass.aiff 2>/dev/null &
   elif command -v paplay >/dev/null 2>&1; then paplay /usr/share/sounds/freedesktop/stereo/complete.oga 2>/dev/null &
+  elif command -v pw-play >/dev/null 2>&1; then pw-play /usr/share/sounds/freedesktop/stereo/complete.oga >/dev/null 2>&1 &
   else printf '\a'; fi
 }
 

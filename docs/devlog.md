@@ -1471,3 +1471,28 @@ Nothing here has run on hardware. Checklist for the bench: [`session-a.md`](sess
 - The Linux bench scripts (`fel-catch.sh`, `boot0-try.sh`) work; every catch was
   first time.
 - Still open: the same from the flash, and our boot0's own FEL window.
+
+## 2026-12-30 (late night): **a stock unit installed our firmware from a USB stick**
+
+Bench session B, [bench queue](bench-queue.md) entry 5, on the bench unit clipped back
+to exact stock (`after.bin`, full readback matched).
+
+| Stick image | Time | Result |
+|---|---|---|
+| the vendor's `LTTF133.img`, untouched | 45-60 s | normal update, stock came back (chip not read) |
+| ours from `mkupdate.py` (own container, 8 items) | ~5 s | **nothing written**: both areas still stock in two matching reads |
+| the vendor's file with our parts swapped in (`graft.py`), boot0 included | ~45 s | **our home screen** |
+
+- After the third, `fel-catch.sh` caught the FEL window and a full read over USB
+  (41 s) matched the image: boot0, stock software, stage one, stage two.
+- **Correction to 2026-12-02.** "It was never our image" was wrong. The
+  "vendor-exact" control was the vendor's payloads in *our* container, so it shared
+  our container's fault. The unit wasn't the blocker.
+- Not known: which container difference matters. Ours has an image size of 0 in the
+  header, a `___VER` item the vendor's lacks, and 8 items instead of 26.
+  `sim_flash.py` passes both, so a pass there doesn't show that an image will install.
+- `graft.py` keeps the vendor's container, partition table and download map. Stage two
+  goes in the zero tail of `DATA_UDISK`; `MELIS_PKG` grows by 8 KB to carry stage one
+  and moves to the end of the file; two word sums and the image size are updated.
+- Still open: holding the bar for stock after a stick install, the uninstall stick,
+  and moving `mkinstall.py` over to `graft.py` (it still builds the kind that fails).
