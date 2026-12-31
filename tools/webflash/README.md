@@ -47,22 +47,31 @@ Logical→physical mapping on this unit: `phys = (sector << 9) + 0xC000`
 the selector is a first-run step in our own firmware, so no vendor bytes are
 ever redistributed.
 
-## One command: `mkinstall.py` (2026-12-08, untested)
+## One command: `mkinstall.py` (untested on hardware)
 
 ```sh
 python3 tools/webflash/mkinstall.py <LTTF133.img from the manufacturer>
 ```
 
-From the company's own image it takes only the 8-byte header record our boot0
-needs, checks this firmware version leaves the areas we use empty, builds
+It checks that this firmware version leaves the areas we use empty, builds
 everything, simulates the updater, and writes two stick folders under
-`build/install/`: **`install/`** (our boot0, stage one, stage two) and
+`build/install/`: **`install/`** (boot0, stage one, stage two) and
 **`uninstall/`** (your image, unchanged: the full return to stock, bootloader
-included). Nothing of the vendor's is in anything we publish; each user brings
-their own copy.
+included).
 
-Not yet tested: uninstalling from a unit that runs our boot0 (stock started
-through our boot0, then a stock stick). On 2026-12-02 stick writes failed on
+`--boot0` picks the boot0:
+
+| | What it is | State |
+|---|---|---|
+| `patched` (default) | the stock boot0 from **your** image plus our FEL window and selector (`tools/fel/bootsel`) | every fallback tested on the bench |
+| `own` | our own boot0 (`tools/fel/boot0`) | experimental: no working FEL window, hasn't started stock |
+
+Both contain vendor code, so the sticks are for your own unit. We publish the
+tool, not the images. The simulator accepts a patched boot0 only if it differs
+from that flash's stock boot0 in exactly the places the patch is meant to change.
+
+Not yet tested: uninstalling (stock started once through the selector, then a
+stock stick). On 2026-12-02 stick writes failed on
 the converted bench unit; entry 5 finds out whether that was the conversion.
 
 The first boots after the install copy the whole flash to the stick still in
@@ -79,16 +88,15 @@ aren't touched. `sim_flash.py` recognises our boot0 (`HUB0`) and checks
 exactly that:
 
 ```sh
-make -C tools/fel/boot0 record STOCK=stock/nor/after.bin && make -C tools/fel/boot0
+make -C tools/fel/boot0
 python3 tools/webflash/mkupdate.py --stage1 tools/fel/dram/stage1.fw \
     --stage2 tools/fel/dram/app2.s2 --boot0 tools/fel/boot0/boot0.img \
     -o build/webflash/install/Update/LTTF133.img
 python3 tools/webflash/sim_flash.py build/webflash/install/Update/LTTF133.img stock/nor/after.bin
 ```
 
-**Don't put this on a stick yet.** It depends on bench entries 5 (stick writes
-land on stock) and 6 (our boot0 starts stock and ours), then a flash test of
-our boot0 itself.
+**Don't put this on a stick yet.** Stick writes haven't been shown to land (bench
+entry 5), and our own boot0 isn't recoverable without the clip.
 
 ## Files
 
@@ -99,6 +107,8 @@ our boot0 itself.
   stock image's DLINFO, MBR, and `V*` checksums and asserts they match
   **byte-for-byte**. Run it after any change here.
 - `mkupdate.py` — builds the minimal `LTTF133.img` from `stage1.fw` + `app2.s2`.
+- `boot0_kind.py` — tells a stock, patched and own boot0 apart, and rejects ones the
+  boot ROM would not start or that differ from stock where they shouldn't.
 - `sim_flash.py` — replays the documented updater loop against a **copy** of a
   real NOR dump and checks our two regions (and only those) change, with the
   vendor blobs preserved.

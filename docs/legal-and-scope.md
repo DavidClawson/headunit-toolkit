@@ -50,6 +50,10 @@ blobs.
   (who has been responsive about sending it), and
   `tools/webflash/mkinstall.py` builds the stick on their own computer, taking
   the record from their copy. We publish no install image.
+  **Update 2026-12-30:** our boot0 now derives the record itself, but it links the
+  vendor's DRAM code, and `mkinstall.py`'s default is the user's own stock boot0
+  with our patch. Either way the image contains vendor code, so the conclusion
+  stands: built and kept on the user's computer, not published.
 
 ## What this means for goals
 

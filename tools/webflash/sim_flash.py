@@ -20,6 +20,7 @@ import os, sys, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.getcwd())
 import sunxi_update as su
+from boot0_kind import kind
 from headunit.imagewty import ImageWTY
 
 def main():
@@ -48,9 +49,14 @@ def main():
     flash_b0 = bytes(nor[0:0xC000])
     if b0 == flash_b0:
         print("boot0 (BNOR_0): matches flash -> 'Boot0 nothing change', skip (FEL window safe)")
-    elif b0[0x30:0x34] == b"HUB0":
+    elif kind(b0) == "own":
         # Our own boot0 (tools/fel/boot0): written verbatim (erase, write, read back).
         print("boot0 (BNOR_0): our own boot0 (HUB0) -> updater writes it at 0x0 (the install)")
+        nor[0:len(b0)] = b0
+        installs_boot0 = True
+    elif kind(flash_b0) == "stock" and kind(b0, flash_b0) == "patched":
+        # This unit's own boot0 plus our FEL window and selector (bootsel/mkboot0.py).
+        print("boot0 (BNOR_0): this flash's stock boot0 + our selector -> updater writes it at 0x0 (the install)")
         nor[0:len(b0)] = b0
         installs_boot0 = True
     else:
@@ -102,7 +108,7 @@ def main():
     if installs_boot0:
         touched.append((0, len(b0)))
         good = bytes(nor[0:len(b0)]) == b0; ok = ok and good
-        print(f"  {'OK ' if good else 'FAIL'}  our boot0 at 0x0 ({len(b0):#x} bytes)")
+        print(f"  {'OK ' if good else 'FAIL'}  the new boot0 at 0x0 ({len(b0):#x} bytes)")
     def covered(i): return any(a <= i < b for a, b, *_ in touched)
     changed_outside = [i for i in range(N) if nor[i] != orig[i] and not covered(i)]
     if changed_outside:
