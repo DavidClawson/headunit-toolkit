@@ -1,5 +1,17 @@
 # Standalone install tests — derived record (2026-12-08)
 
+> **Corrections, 2026-12-30.**
+> - **The install isn't free of vendor bytes yet.** The header record is derived,
+>   but since 2026-12-09 our boot0 links the vendor's DRAM code (`mctl_hal.S`,
+>   about 11 KB of its 23 KB). Don't publish `boot0.img` or an image containing it.
+>   A publishable one needs an open DRAM driver that works on this board.
+> - **The recommended install is the patched stock boot0**, built on the user's
+>   computer from their own `LTTF133.img` (`mkinstall.py`, now the default).
+> - **U2 is answered:** the record depends on the chip type (`0x7400`), not the
+>   unit. See [`boot0-handoff.md`](boot0-handoff.md#the-header-record-melis-checks).
+> - **The stock-boot hang has a likely cause and a fix to test:**
+>   [`session-a.md`](session-a.md).
+
 Draft test strategy for making the USB install image **standalone**: 100 % our
 own bytes, no vendor `LTTF133.img` required, so an owner never has to ask the
 manufacturer for firmware. Status: **not started** — this is the plan.
@@ -240,7 +252,7 @@ The gate is `th.extu` of SID `0x200`[15:0]; error-4 is `th.extu` of SID `0x2e0`[
 **Phase 2 — implemented.** [`tools/fel/boot0/main.c`](../tools/fel/boot0/main.c)
 now derives the record at runtime (`derive_record()`): it reads SID from `0x03006200`
 and the buffer from the already-unpacked Melis, computes the record, and writes it to
-the header before the jump. **boot0 carries no vendor bytes** — `record.h` is now
+the header before the jump. **The record is no longer a vendor byte in boot0** — `record.h` is now
 optional (dropped from the build's HDR list). Builds clean.
 
 **Bench finding — the DRAM blocker.** First hardware run of boot0 (`boot0-try.sh
@@ -299,7 +311,7 @@ hosting or shipping that version's IMG is **not**. The list aggregates the
 
 ## Legal / scope
 
-- The install image is **100 % our bytes**; the derivation is knowledge, not a
+- (Not true yet, see the corrections at the top.) The install image is **100 % our bytes**; the derivation is knowledge, not a
   vendor blob. No vendor firmware is redistributed. This does not implicate the
   manufacturer's proof-of-purchase distribution control, because nothing of
   theirs is in the package.

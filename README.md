@@ -184,6 +184,7 @@ this is exactly the stage where real-hardware data is most valuable.
 | [`docs/first-flash-bench.md`](docs/first-flash-bench.md) | first-flash bench checklist (USB update, verify, recover) |
 | [`docs/devlog.md`](docs/devlog.md) | dated bench-test log — what was validated on real hardware, and the lessons |
 | [`docs/bench-queue.md`](docs/bench-queue.md) | tests built and waiting for the bench: what to run and what counts as a pass |
+| [`docs/session-a.md`](docs/session-a.md) | checklist for the next bench session |
 | [`docs/feature-ideas.md`](docs/feature-ideas.md) | demand-backed roadmap (from user-complaint research) |
 | [`docs/strategy.md`](docs/strategy.md) | goals: two tracks, and how we'll keep CarPlay/AA in our own firmware |
 | [`docs/standalone-install-tests.md`](docs/standalone-install-tests.md) | test strategy for a standalone (no-manufacturer) install; derived-record RE findings + `tools/re/` helpers |

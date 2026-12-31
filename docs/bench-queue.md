@@ -273,6 +273,23 @@ Keep it handy.
 6. **Put the bench unit back.** `$F -w stock/nor/pre-stick-1.bin`, clip off,
    power on: FEL window, then ours, as before this test.
 
+**Then the real install stick (added 2026-12-30).** Only if steps 3 to 5 passed,
+before step 6. Step 4's image leaves boot0 alone; this one replaces it with the
+patched stock boot0, whose fallbacks are proven.
+
+```sh
+python3 tools/webflash/mkinstall.py stock/LTTF133.img     # -> build/install/
+```
+
+- Install stick on exact stock. Expect a restart into **our** home screen. Pull
+  the stick, or leave it in to run entry 7's backup.
+- `fel-catch.sh` and a power cycle: the FEL window catches.
+- Hold the status bar 3 s: stock starts. Then the uninstall stick: stock on every
+  boot, and a clip read has stock's boot0 (`after.bin`'s first 48 KB) again.
+- The stick carries a newer stage two (Dec 8 code, Dec 30 build) than the unit has
+  run. If our screen doesn't come up, the watchdog should fall back to stock: that
+  is a stage-two problem, not an install failure.
+
 **Pass.** Steps 3 and 4 take tens of seconds, step 4's check prints three
 `True`, and step 5 shows the stage-two area cleared. Then the stick install
 and the uninstall both work on a stock unit, and the blocker was our
@@ -313,6 +330,10 @@ and timing either way.
   won't enumerate). **Next:** add NOR-breadcrumb logging to boot0's stock path
   (SID/record/progress → a scratch sector, clip-read after the hang). Detail:
   `docs/devlog.md` 2026-12-09 (evening).
+- **Update (2026-12-30): likely cause found, fix built, waiting for the bench.** Our
+  boot0 left every UART off, and Melis waits forever on one it expects to be on
+  ([`boot0-handoff.md`](boot0-handoff.md#the-console-uart)). Checklist:
+  [`session-a.md`](session-a.md). It needs no breadcrumb logging.
 
 **What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
 boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM

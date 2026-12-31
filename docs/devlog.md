@@ -1428,3 +1428,30 @@ FEL recovery was available throughout.
 **The visibility wall.** Every link is provably correct, yet Melis dies at NOR-run time, and I cannot observe it: the SRAM log would answer instantly, but the unit hangs after the stock jump, and the FEL window won't enumerate (the morning's open quirk) — and even a *fixed* FEL window wouldn't help, because the failure is in the NOR-run boot, not the FEL-caught boot. The only way to see NOR-run state is to have boot0 write it somewhere the clip can read afterward.
 
 **Where it stands.** The standalone milestone — *our own boot0, zero vendor bytes, cold-boots our firmware from NOR* — is done, proven, committed, pushed. The stock-*fallback* path's record derivation is proven correct offline; what remains is a runtime hang in the NOR-run stock boot that needs a purpose-built logging tool (a small NOR-breadcrumb write in `load_stock`/`start_stock`: SID, record, progress code → a scratch sector, clip-read after the hang). That's tomorrow's focused session. Committed tonight: the header-bound fix and the stock-failure fallback (both real), diagnostic reverted. The bench unit's NOR still holds the *diagnostic* boot0 (hardcoded SID) — it cold-boots HUFW fine; the clean build (`0x98cc80f8`) gets flashed alongside the breadcrumb tool next session.
+
+## 2026-12-30: picking it back up (desk only) — a likely cause for the stock hang, and a safer install
+
+Nothing here has run on hardware. Checklist for the bench: [`session-a.md`](session-a.md).
+
+- **The stock hang.** With the Xuantie disassembler on both sides of the handoff:
+  Melis's early console takes the first UART whose clock gate boot0 left open, and
+  with none open it computes a base that isn't a UART and polls it with no timeout.
+  Stock boot0 switches UART3 on. Ours switched none on. `uart3_init()` now does what
+  stock's does. `boot0-try.sh stock` and `stock-nouart` test exactly that difference
+  over FEL. Details: [`boot0-handoff.md`](boot0-handoff.md#the-console-uart).
+- **A wrong line in our notes.** The call we had down as an "early-FEL check"
+  (`0x28c42`) is stock's board init: chip type, voltage and codec trims, clocks.
+- **The header record is per chip type, not per unit.**
+- **Correction to 2026-12-09:** "zero vendor bytes in the image" was wrong. The DRAM
+  HAL linked that day is vendor code, about half of our boot0. The image can't be
+  published as it is.
+- **Install route.** `mkinstall.py` now defaults to the user's own stock boot0 with
+  our FEL window and selector patched in. Built from `LTTF133.img`, it comes out
+  byte-identical to the one the bench proved in November. Our own boot0 stays as
+  `--boot0 own`, marked experimental.
+- **A build trap.** `make -C tools/fel/boot0` with no target only made the HAL file,
+  not boot0, so `mkinstall.py` could have shipped a stale one. Fixed.
+- **The bench unit's stage two is still the 2026-11-28 build** (172,604 bytes). None
+  of the Dec 8 work (audio behind our screens, mic, standby, USB backup) has run yet.
+- **Bench scripts run on Linux** now, with `clip-restore.sh` for the
+  backup/write/verify round.
