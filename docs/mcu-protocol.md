@@ -118,18 +118,23 @@ The app's `B2` handler (`0xe918b43c`) maps `KK` through a jump table at
 
 | Control | `KK` (seen) | App key ID |
 |---|---|---|
-| Knob push | `01` | 70 (presumably mute) |
+| Knob push | `01` (2026-11-26); `02` on the bench 2026-11-28 | 70 / 64 |
 | Knob clockwise | `04` | 65 (presumably volume up) |
 | Knob counter-clockwise | `05` | 66 (presumably volume down) |
 | Phone | `06` | special handler (call state check, `0xe91803ae`) |
-| Home | — | **nothing seen anywhere**: not on UART1 (even after the `A0` handshake), UART4, LRADC, or any GPIO checked (ports B, D, E, G opened as inputs; PF0–PF6, PC0–PC1) |
+| Home | `09` (bench, 2026-11-28) | 17 |
 
 Other `KK` in the table (not on this panel, likely steering-wheel/IR paths):
-`02→64`, `03→67`, `07→365`, `08→71`, `09→17`, `0A→73`, `0C→101`, `1D→233`;
+`03→67`, `07→365`, `08→71`, `0A→73`, `0C→101`, `1D→233`;
 `0x10`–`0x15` → `KK+112`. Codes `0x87`–`0x98` take a separate path. Holding a
-key sends nothing extra. How home reaches the app is still open: perhaps the MCU
-forwards it only after more of the app's init sequence than `A0`, or it is
-wired somewhere not yet checked.
+key sends nothing extra.
+
+**Home, found (2026-11-28).** Home arrives as an ordinary `B2` key frame with
+`KK = 09` (app key ID 17). Why the earlier sniffs heard nothing isn't pinned
+down. The likely difference: they sent at most `A0`, while our firmware runs the
+app's whole start-up list and answers the keep-alive (`mcu_start`). The knob push came in as `02` that day, not `01`; our
+firmware treats both as the knob. The phone key sends nothing while CarPlay is
+up. See [`devlog.md`](devlog.md), 2026-11-28 (afternoon).
 
 ## On the bench (FEL)
 
