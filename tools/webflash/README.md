@@ -75,8 +75,8 @@ Both contain vendor code, so the sticks are for your own unit. We publish the
 tool, not the images. The simulator accepts a patched boot0 only if it differs
 from that flash's stock boot0 in exactly the places the patch is meant to change.
 
-Not yet confirmed: uninstalling (stock started once through the selector, then a
-stock stick).
+Uninstalling (stock started once through the selector, then the stock stick) worked on
+the bench on 2026-12-31.
 
 The first boots after the install copy the whole flash to the stick still in
 the port, as `FLASH00.BIN` (bench queue entry 7; Settings → Back up to USB

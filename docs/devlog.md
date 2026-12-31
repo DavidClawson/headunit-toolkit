@@ -1494,6 +1494,8 @@ to exact stock (`after.bin`, full readback matched).
 - `graft.py` keeps the vendor's container, partition table and download map. Stage two
   goes in the zero tail of `DATA_UDISK`; `MELIS_PKG` grows by 8 KB to carry stage one
   and moves to the end of the file; two word sums and the image size are updated.
-- Still open: holding the bar for stock after a stick install, the uninstall stick.
+- **The uninstall stick works too (2026-12-31).** Stock started once from our firmware,
+  then the vendor's untouched `LTTF133.img`: 45-60 s, and after a power cycle stock came
+  up directly. Seen on the screen; the chip wasn't read afterwards.
 - `mkinstall.py` now builds its image with `graft.py`. The stage two it builds is newer
   than the one installed here and hasn't run on a unit.
