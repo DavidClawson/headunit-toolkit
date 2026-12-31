@@ -10,6 +10,9 @@ opening and no clip, **as long as nothing goes wrong**.
 >   not start**, and the fix is opening the case and using an SPI clip
 >   ([`boot-and-recovery.md`](boot-and-recovery.md)).
 > - Do it on a bench unit with a steady supply, not on the stereo in your car.
+> - **Built in but not yet tested on a unit:** CarPlay sound behind our own screens, the
+>   microphone (Siri, calls), standby, Bluetooth auto-connect control, and the flash
+>   backup to a stick ([`bench-queue.md`](bench-queue.md)).
 > - This is a developer firmware, not a finished replacement for stock. Stock stays
 >   on the unit, one long press away.
 
