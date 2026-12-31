@@ -15,8 +15,9 @@ described.
 | Step | Where | What |
 |---|---|---|
 | 1 | `0x203c8` | Interrupts off, T-Head cache setup (`mxstatus`, `mcor`), stack at `0x48000`, clear `.bss`, `main` |
-| 2 | `0x28bde` | UART3 set up from the header's `uart_port`/`uart_ctrl`, banner "HELLO! BOOT0 is starting!" |
-| 3 | `0x28c42`–`0x28c50` | Early-FEL and crash-dump checks; on a hit, jump to the boot ROM's FEL entry (`0x20`) |
+| 2 | `0x28c14` → `0x24834` | UART3 set up from the header's `uart_port`/`uart_ctrl`, banner "HELLO! BOOT0 is starting!". **Melis depends on this**, see [below](#the-console-uart) |
+| 3a | `0x28c42` → `0x204ce` | Board init (corrected 2026-12-30: this isn't a FEL check). Accepts chip types `0x7400` and `0x5c00` (SID `0x03006200`, low 16 bits), then voltage and codec trims and the clocks (`0x205fe`) |
+| 3b | `0x28c48`–`0x28c66` | "Reboot into FEL" check (RTC GP2). On a hit: AHB, APB0 and the CPU back to 24 MHz (`0x209f2`), a 10 ms wait, then the boot ROM's FEL entry (`0x20`) |
 | 4 | `0x28c80` | JTAG pins if `enable_jtag` (off on this unit) |
 | 5 | `0x28cc6` | DRAM init with the header's `dram_para` (`0x20038`, 32 words). Returns the size in MB (the F133 has 64 MB in the package) |
 | 6 | `0x28d24` | T-Head CSRs for DRAM-backed running: `mhcr` (`0x7c1`) = `0x11fb`, `mxstatus` (`0x7c0`) \|= `0x638000`, `mhint` (`0x7c5`) = `0x16e30c`, `mcor` (`0x7c2`) = `0x70013` |
@@ -69,6 +70,45 @@ of this boot0 we've seen (the bench unit's matches the vendor image), not
 per-unit. A replacement bootloader that starts stock must put the same record
 there.
 
+**It's the chip type, not the unit (2026-12-30).** The check uses only the low 16
+bits of the SID word, and stock's boot0 treats those same 16 bits as the chip
+type (step 3a). So every `0x7400` unit on the same Melis has the same record.
+Another Melis version can still differ: the table the check mixes in, and its
+address, are part of that build.
+
+## The console UART
+
+Static finding, 2026-12-30; bench test in [`session-a.md`](session-a.md).
+
+Melis's early console doesn't set a UART up, it looks for one boot0 left on:
+
+- `0x40003d06` reads the UART clock-gate register (`0x0200190C`) and takes the
+  first of UART0–5 whose bit is set.
+- **If none is set** the index becomes −1 and the base comes out as `0x024FFC00`,
+  which isn't a UART.
+- The character output (`0x40007654`) waits for bit 1 of the status register
+  (base + `0x7C`), **with no timeout**.
+
+So a boot0 that leaves every UART off should hang Melis at its first printed
+character, with a dark screen. Ours did leave them off until 2026-12-30, which
+fits the 2026-12-09 hang. `uart3_init()` in `tools/fel/boot0/main.c` now does what
+stock's does (divisor 13 = 115200 baud). That PB6/PB7 go nowhere on this board
+doesn't matter: the UART only has to be running.
+
+## Steps ours still leaves out
+
+From the same disassembly; none is known to matter:
+
+- `0x205d0`: a voltage trim from SID `+0x18` into `0x03000150` bits 7:0.
+- `0x20636`–`0x206b2`: audio codec reset, then its bandgap trim (`0x02030348`)
+  from SID `+0x28`.
+- `0x206ba`: bits in an RTC-block register, `0x070901F4`.
+- The return to 24 MHz before entering FEL (step 3b). A suspect for our FEL window
+  not showing up on USB when started from the flash.
+
+**Don't copy `0x205a4`.** It checks bits in SID `+0x1C` and, if they aren't set,
+calls what looks like the fuse-*programming* routine. Fuses can't be undone.
+
 ## What Melis takes from boot0, and what it doesn't
 
 - **Registers:** only `a0` (= the entry address; OpenSBI's `fw_jump` entry keeps
@@ -78,6 +118,7 @@ there.
 - **Memory:** the unpacked image at `0x40000000`, `melis-config` at
   `0x43000000`/`0x43000200`, the header record above, and the cleared 16 MB at
   `0x40800000`.
+- **A running UART:** any of UART0–5 with its clock gate open (above).
 - **Not used:** a search of the Melis code found no reads of boot0's SRAM
   header (`0x20000`–`0x20300`), so it doesn't pick up `dram_para`, storage or
   UART settings from there. Its references to `0x20000` are constants (an SRAM
@@ -123,7 +164,7 @@ exactly stock's boot0 area.
 2. Clocks, then DRAM init with the parameters above.
 3. Its own choice of what to start: ours (`HUFW` at `0x120000`, as the selector
    does today) or stock.
-4. For stock: steps 6–10 above. Read the package, unpack `melis-lzma` to
+4. For stock: UART3 on (step 2), then steps 6–10 above. Read the package, unpack `melis-lzma` to
    `0x40000000`, place `melis-config`, write the header record, flush the caches
    and jump with `a0 = 0x40000000`, `a1 = 0`.
 

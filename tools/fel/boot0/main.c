@@ -11,7 +11,7 @@
  *      0x120000) unless the last attempt hung (GP5 TRYING), the firmware asked
  *      for stock once (GP5 STOCK1), or there's no valid image.
  *   4. Stock: load the boot package from 0x10000, unpack Melis to 0x40000000,
- *      place melis-config, write the header record, jump.
+ *      place melis-config, write the header record, switch UART3 on, jump.
  *
  * Under FEL (fel_entry, boot0_args != 0) each step can be tried without
  * writing the flash: tools/fel/boot0-try.sh.
@@ -131,7 +131,7 @@ static int item_is(const uint8_t *e, const char *name)
 
 /* Derive the 8-byte header record stock Melis checks, at runtime, from the chip's
  * own SID fuse and a 16-byte rodata buffer inside the unpacked Melis — so boot0
- * bakes in no vendor bytes. The check compares record[+40+i] against SID[0x200]'s
+ * needn't carry the record. The check compares record[+40+i] against SID[0x200]'s
  * bytes XOR K, where K is the XOR of that buffer. Layout (docs/standalone-install-tests.md):
  *   [+36]=00  [+37]=52 (type 5, count 2)  [+38..39]="AW"  [+40..41]=SID^K  [+42..43]=00
  */
@@ -199,7 +199,7 @@ static int load_stock(void)
 
 	/* header record, derived at runtime (docs/standalone-install-tests.md): stock Melis
 	 * checks record[+40..41] against SID[0x200]'s bytes XOR K. Read both from the chip and
-	 * the unpacked firmware — boot0 carries no vendor bytes. */
+	 * the unpacked firmware, so the record isn't baked in. */
 	const char *m = (const char *)(uintptr_t)(MELIS_LOAD + 4);
 	if (m[0] == 'o' && m[1] == 'p' && m[2] == 'e' && m[3] == 'n' && m[4] == 's' && m[5] == 'b' && m[6] == 'i') {
 		uint32_t sid = rd32(SID_BASE);
@@ -213,9 +213,38 @@ static int load_stock(void)
 	return B0_OK;
 }
 
+/* UART3 on, as stock boot0 leaves it (0x24834, called at 0x28c14 with the header's
+ * uart_port 3 and PB6/PB7). Melis needs it: its console init (0x40003d06) takes the
+ * first UART whose clock gate is open in UART_BGR, and with none open it computes the
+ * base 0x024ffc00. Its putc (0x40007654) then polls USR there with no timeout.
+ * docs/boot0-handoff.md, "The console UART". */
+#define UART_BGR      0x0200190Cu
+#define UART3         0x02500C00u
+#define PB_CFG0       0x02000030u
+#define PB_PULL0      0x02000054u
+
+static void uart3_init(void)
+{
+	wr32(UART_BGR, rd32(UART_BGR) & ~(1u << 19));       /* reset, then release, then clock on */
+	wr32(UART_BGR, rd32(UART_BGR) | (1u << 19));
+	wr32(UART_BGR, rd32(UART_BGR) & ~(1u << 3));
+	wr32(UART_BGR, rd32(UART_BGR) | (1u << 3));
+	/* header's pin entries: PB6 function 7 (TX), PB7 function 1, both pull-up */
+	wr32(PB_CFG0, (rd32(PB_CFG0) & ~(0xFFu << 24)) | (0x17u << 24));
+	wr32(PB_PULL0, (rd32(PB_PULL0) & ~(0xFu << 12)) | (0x5u << 12));
+	wr32(UART3 + 0x10, 3);                               /* MCR: DTR, RTS */
+	wr32(UART3 + 0x0C, rd32(UART3 + 0x0C) | 0x80);       /* DLAB */
+	wr32(UART3 + 0x04, 0);
+	wr32(UART3 + 0x00, 13);                              /* 24 MHz / 16 / 13 = 115200 */
+	wr32(UART3 + 0x0C, rd32(UART3 + 0x0C) & ~0x80u);
+	wr32(UART3 + 0x0C, 3);                               /* 8N1 */
+	wr32(UART3 + 0x08, 7);                               /* FIFOs on + reset */
+}
+
 static void start_stock(void)
 {
-	logf("stock: jump\n");
+	uart3_init();
+	logf("stock: UART_BGR %08x, USR %x; jump\n", rd32(UART_BGR), rd32(UART3 + 0x7C));
 	boot0_jump(MELIS_LOAD, MELIS_LOAD, 0);
 }
 
@@ -259,9 +288,14 @@ int boot0_main(int from_fel)
 		dcache_off();                                    /* back to FEL as we found it */
 		return r;
 	}
-	if (mode == B0_RUN_STOCK) {
+	if (mode == B0_RUN_STOCK || mode == B0_STOCK_NOUART) {
 		int r = load_stock();
 		if (r) { dcache_off(); return r; }
+		/* the flash's own boot0 ran before this FEL session and may have left a UART
+		   on: close them all, as they are when we start from the flash */
+		wr32(UART_BGR, 0);
+		if (mode == B0_STOCK_NOUART)
+			boot0_jump(MELIS_LOAD, MELIS_LOAD, 0);
 		start_stock();
 	}
 	if (mode == B0_RUN_OURS) {

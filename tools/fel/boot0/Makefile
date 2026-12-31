@@ -1,9 +1,10 @@
 # Our own boot0 (README.md). Needs riscv64-elf-gcc. The header record is derived
-# at runtime from the chip's SID fuse + a buffer in the unpacked firmware, so no
-# vendor bytes are baked in and record.h is no longer required. (`make record`
+# at runtime from the chip's SID fuse + a buffer in the unpacked firmware, so
+# record.h is no longer required. The image is NOT free of vendor code, though: it
+# links the vendor DRAM HAL (below), so don't publish boot0.bin/.img. (`make record`
 # still works — only for cross-checking the derivation against your unit's stock
 # boot0 during development.)
-CROSS ?= riscv64-elf-
+include ../cross.mk
 CFLAGS = -march=rv64gc_zicsr -mabi=lp64d -mcmodel=medany -Os -ffreestanding \
          -fno-builtin -nostdlib -nostartfiles -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -fno-tree-loop-distribute-patterns \
          -ffunction-sections -fdata-sections -I. -Icompat -Ithird_party/lzma \
@@ -14,18 +15,19 @@ CFLAGS = -march=rv64gc_zicsr -mabi=lp64d -mcmodel=medany -Os -ffreestanding \
 # assembled with the Xuantie toolchain — the stock riscv64-elf-gcc cannot.
 # Neither the .S nor the .o is in git (vendor-derived bytes). To (re)build the
 # object from source:  make third_party/dram/mctl_hal.o XUANTIE_CC=<gcc path>
-# (on this bench the Xuantie toolchain lives on david@mars.local).
+# (when CROSS is the Xuantie toolchain itself, XUANTIE_CC defaults to it).
 XFEL_DIR  ?= $(HOME)/src/xfel
-XUANTIE_CC ?=
+XUANTIE_CC ?= $(if $(findstring uantie,$(CROSS)),$(CROSS)gcc)
 HAL_DIR   = third_party/dram
 HAL_S     = $(HAL_DIR)/mctl_hal.S
 HAL_O     = $(HAL_DIR)/mctl_hal.o
 HAL_MARCH = rv64gc_xtheadba_xtheadbb_xtheadmemidx_xtheadmempair
 SRC = start.S main.c clock.c ../dram/lib.c ../dram/spinor.c \
       third_party/dram/dram_hal.c $(HAL_O) third_party/lzma/LzmaDec.c
-HDR = boot0.h uboot_shim.h record.h ../dram/lib.h ../dram/spinor.h ../bootsel/fwboot.h \
+HDR = boot0.h uboot_shim.h ../dram/lib.h ../dram/spinor.h ../bootsel/fwboot.h \
       third_party/lzma/LzmaDec.h boot0.ld
 
+.DEFAULT_GOAL := all
 $(HAL_S):
 	@test -f $(XFEL_DIR)/payloads/d1_f133/f133-ddr/source/mctl_hal.S || { \
 	  echo "mctl_hal.S missing: set XFEL_DIR to a xfel checkout (default ~/src/xfel)"; exit 1; }
@@ -42,13 +44,11 @@ $(HAL_O): $(HAL_S)
 
 all: boot0.img
 
-record.h:
-	@echo "record.h missing: make record STOCK=<your stock NOR backup or LTTF133.img>" >&2; exit 1
 record:
 	./mkrecord.py $(STOCK)
 
 boot0.elf: $(SRC) $(HDR)
-	$(CROSS)gcc $(CFLAGS) -T boot0.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,--gc-sections -o $@ $(SRC)
+	$(CROSS)gcc $(CFLAGS) -T boot0.ld -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,--gc-sections $(NO_RELAX_GP) -o $@ $(SRC)
 boot0.bin: boot0.elf
 	$(CROSS)objcopy -O binary -R .bss $< $@
 	@$(CROSS)size $<
