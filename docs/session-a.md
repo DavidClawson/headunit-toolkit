@@ -1,5 +1,9 @@
 # Bench session A: recover the unit, then find out why stock hangs
 
+> **Steps 1 to 5 done, 2026-12-30: the missing UART was the cause.** With UART3 on,
+> our boot0 started stock over FEL; without it, dark. Results at the bottom. Step 6
+> (the same from the flash) hasn't been run.
+
 **Goal.** Put the bench unit back to a state with a working USB recovery window,
 then test one idea: stock hangs under our own boot0 because no UART is on
 ([`boot0-handoff.md`](boot0-handoff.md#the-console-uart)). Written 2026-12-30.
@@ -128,8 +132,8 @@ The unit on v2 (step 1's state). Session B, the USB stick test
 
 | | |
 |---|---|
-| Step 1: home screen / stock on hold | |
-| Step 3: DRAM time, result | |
-| Step 4: stock UI? seconds to appear | |
-| Step 5: dark? | |
-| Step 6: from flash? FEL window caught? | |
+| Step 1: home screen / stock on hold | Both, and our home screen again after a power cycle. Only boot0 was written: the rest of the chip already matched. Full readback matches |
+| Step 3: DRAM time, result | 64 MB in 5 ms, stock ready in 1090 ms, `result 0` |
+| Step 4: stock UI? seconds to appear | **Yes.** Radio and Settings work. CarPlay not reported, time not noted. FEL left USB 4 s after the catch |
+| Step 5: dark? | **Yes.** The FEL device stayed listed on USB but answered nothing, 30 s on |
+| Step 6: from flash? FEL window caught? | not run |

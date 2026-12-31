@@ -1455,3 +1455,19 @@ Nothing here has run on hardware. Checklist for the bench: [`session-a.md`](sess
   of the Dec 8 work (audio behind our screens, mic, standby, USB backup) has run yet.
 - **Bench scripts run on Linux** now, with `clip-restore.sh` for the
   backup/write/verify round.
+
+## 2026-12-30 (night): our own boot0 starts stock
+
+[Session A](session-a.md), steps 1 to 5. The UART finding above holds on hardware.
+
+- Clip: v2 boot0 back on the flash. Only the 48 KB was written, after two identical
+  full reads; a full readback matches `restore-v2-20261209.bin`.
+- `boot0-try.sh test`: 64 MB, 2,240,328 bytes, record `005241579de90000`, result 0.
+  The boot0 built with the Xuantie gcc on Linux works.
+- **`boot0-try.sh stock`: the stock UI came up**, for the first time from our own
+  boot0. Radio and Settings work.
+- **`boot0-try.sh stock-nouart`: dark**, the FEL device still listed on USB but not
+  answering. Same binary, only the UART setup skipped. So that was the hang.
+- The Linux bench scripts (`fel-catch.sh`, `boot0-try.sh`) work; every catch was
+  first time.
+- Still open: the same from the flash, and our boot0's own FEL window.

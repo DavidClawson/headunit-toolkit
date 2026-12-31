@@ -330,10 +330,10 @@ and timing either way.
   won't enumerate). **Next:** add NOR-breadcrumb logging to boot0's stock path
   (SID/record/progress → a scratch sector, clip-read after the hang). Detail:
   `docs/devlog.md` 2026-12-09 (evening).
-- **Update (2026-12-30): likely cause found, fix built, waiting for the bench.** Our
+- **Update (2026-12-30): cause found and fixed, confirmed over FEL.** Our
   boot0 left every UART off, and Melis waits forever on one it expects to be on
-  ([`boot0-handoff.md`](boot0-handoff.md#the-console-uart)). Checklist:
-  [`session-a.md`](session-a.md). It needs no breadcrumb logging.
+  ([`boot0-handoff.md`](boot0-handoff.md#the-console-uart)). Record:
+  [`session-a.md`](session-a.md). Left: the same from the flash (its step 6).
 
 **What changed.** [`tools/fel/boot0`](../tools/fel/boot0/README.md) is our own
 boot0, the piece a stick install needs (entry 5). It sets up clocks and DRAM

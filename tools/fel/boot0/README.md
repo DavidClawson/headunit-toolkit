@@ -1,11 +1,11 @@
 # Our own boot0: a firmware picker that replaces stock's bootloader
 
 **Status (2026-12-30): experimental.** It cold-boots our firmware from the flash
-(2026-12-09). It hasn't started stock yet, and its FEL window doesn't show up on
-USB, so once it's on the flash only the clip gets you back. A fix for the stock
-hang is waiting for the bench: [`docs/session-a.md`](../../../docs/session-a.md).
-For an install, use the patched stock boot0 (`../bootsel`), which has neither
-problem. Everything below can be tried over FEL **without writing the flash**.
+(2026-12-09) and starts stock over FEL (2026-12-30); starting stock from the flash
+isn't tested yet. Its FEL window doesn't show up on USB, so once it's on the flash
+only the clip gets you back. Bench record: [`docs/session-a.md`](../../../docs/session-a.md).
+For an install, use the patched stock boot0 (`../bootsel`), whose
+fallbacks are all proven. Everything below can be tried over FEL **without writing the flash**.
 
 Stock boot0 (the first 48 KB of the NOR flash) is the only vendor code the
 stick install has to replace: the stock updater won't take an image without a

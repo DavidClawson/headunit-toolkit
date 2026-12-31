@@ -78,7 +78,9 @@ address, are part of that build.
 
 ## The console UART
 
-Static finding, 2026-12-30; bench test in [`session-a.md`](session-a.md).
+Found in the disassembly and confirmed on the bench over FEL, 2026-12-30: the same
+boot0 starts stock with UART3 on and hangs dark without it
+([`session-a.md`](session-a.md)).
 
 Melis's early console doesn't set a UART up, it looks for one boot0 left on:
 
@@ -89,15 +91,14 @@ Melis's early console doesn't set a UART up, it looks for one boot0 left on:
 - The character output (`0x40007654`) waits for bit 1 of the status register
   (base + `0x7C`), **with no timeout**.
 
-So a boot0 that leaves every UART off should hang Melis at its first printed
-character, with a dark screen. Ours did leave them off until 2026-12-30, which
-fits the 2026-12-09 hang. `uart3_init()` in `tools/fel/boot0/main.c` now does what
+So a boot0 that leaves every UART off hangs Melis, dark, presumably at its first
+printed character. Ours did until 2026-12-30: that was the 2026-12-09 hang. `uart3_init()` in `tools/fel/boot0/main.c` now does what
 stock's does (divisor 13 = 115200 baud). That PB6/PB7 go nowhere on this board
 doesn't matter: the UART only has to be running.
 
 ## Steps ours still leaves out
 
-From the same disassembly; none is known to matter:
+From the same disassembly. Stock starts without them (radio and Settings checked):
 
 - `0x205d0`: a voltage trim from SID `+0x18` into `0x03000150` bits 7:0.
 - `0x20636`–`0x206b2`: audio codec reset, then its bandgap trim (`0x02030348`)
