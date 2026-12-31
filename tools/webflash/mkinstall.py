@@ -13,10 +13,11 @@ You supply the stock update image (ask the manufacturer for it). It then:
                           added (tools/fel/bootsel). Every fallback has been
                           tested on the bench since 2026-11-26.
        own                our own boot0 (tools/fel/boot0). EXPERIMENTAL: its FEL
-                          window doesn't work yet and it hasn't started stock,
-                          so a bad install needs the SPI clip;
-  3. writes <out>/install/Update/LTTF133.img: that boot0, stage one, stage
-     two. Stock's kernel, apps and your settings aren't touched;
+                          window doesn't work yet and it has only started
+                          stock over FEL, so a bad install needs the SPI clip;
+  3. writes <out>/install/Update/LTTF133.img: your own image with those three
+     pieces swapped in (graft.py). The updater rewrites stock's kernel and apps
+     with the same bytes, and clears our firmware's saved settings (0x12F000);
   4. simulates the stock updater applying it to the flash this firmware
      would leave, and refuses if anything outside our three pieces changes;
   5. copies your image unchanged to <out>/uninstall/Update/LTTF133.img: the
@@ -26,8 +27,9 @@ Copy one folder's `Update` directory to the root of a FAT32 stick.
 Runs entirely on this computer; nothing is downloaded or sent anywhere. Both
 sticks contain vendor code from your image: they're for your unit, not to share.
 
-UNTESTED ON HARDWARE (docs/bench-queue.md entry 5): don't use the
-install stick on a unit you depend on yet.
+Bench status (docs/devlog.md, 2026-12-30): an image built this way installed on one
+stock unit, with the 2026-11-28 stage two. The stage two this builds is newer and
+hasn't run on a unit yet: don't use it on one you depend on.
 """
 import argparse, lzma, os, shutil, struct, subprocess, sys
 
@@ -136,7 +138,8 @@ def main():
 
     print("3. writing the install image")
     inst = os.path.join(out, "install", "Update", "LTTF133.img")
-    run(sys.executable, os.path.join(HERE, "mkupdate.py"),
+    os.makedirs(os.path.dirname(inst), exist_ok=True)
+    run(sys.executable, os.path.join(HERE, "graft.py"), stock,
         "--stage1", os.path.join(DRAM, "stage1.fw"), "--stage2", os.path.join(DRAM, "app2.s2"),
         "--boot0", boot0, "-o", inst)
 
@@ -170,7 +173,8 @@ Copy one Update folder to the root of a FAT32 stick, plug it into the unit
 while it's running stock, wait for it to restart, then pull the stick. To uninstall, start
 stock first (hold the status bar 3 s), then plug in the uninstall stick.
 
-UNTESTED ON HARDWARE: docs/bench-queue.md entry 5 comes first.""")
+This kind of image has installed on one stock unit; this stage two build is newer
+and hasn't run on a unit yet (docs/devlog.md, 2026-12-30).""")
 
 
 main()

@@ -1,8 +1,8 @@
 # webflash — an "all our own bits" USB-update image for the W022
 
 > **2026-12-30: installing from a stick works, with `graft.py`.** It puts our parts
-> inside the user's own `LTTF133.img`. Images in our own container (`mkupdate.py`, and
-> `mkinstall.py`, which still uses it) are accepted but **write nothing**, on exact
+> inside the user's own `LTTF133.img`; `mkinstall.py` uses it. Images in our own
+> container (`mkupdate.py`) are accepted but **write nothing**, on exact
 > stock too. The conclusions below that blame the converted unit are wrong.
 
 The stock JOY-W022 auto-updates from a FAT32 stick containing
@@ -52,7 +52,7 @@ Logical→physical mapping on this unit: `phys = (sector << 9) + 0xC000`
 the selector is a first-run step in our own firmware, so no vendor bytes are
 ever redistributed.
 
-## One command: `mkinstall.py` (untested on hardware)
+## One command: `mkinstall.py`
 
 ```sh
 python3 tools/webflash/mkinstall.py <LTTF133.img from the manufacturer>
@@ -69,15 +69,14 @@ included).
 | | What it is | State |
 |---|---|---|
 | `patched` (default) | the stock boot0 from **your** image plus our FEL window and selector (`tools/fel/bootsel`) | every fallback tested on the bench |
-| `own` | our own boot0 (`tools/fel/boot0`) | experimental: no working FEL window, hasn't started stock |
+| `own` | our own boot0 (`tools/fel/boot0`) | experimental: no working FEL window; starts stock over FEL, not yet tried from the flash |
 
 Both contain vendor code, so the sticks are for your own unit. We publish the
 tool, not the images. The simulator accepts a patched boot0 only if it differs
 from that flash's stock boot0 in exactly the places the patch is meant to change.
 
-Not yet tested: uninstalling (stock started once through the selector, then a
-stock stick). On 2026-12-02 stick writes failed on
-the converted bench unit; entry 5 finds out whether that was the conversion.
+Not yet confirmed: uninstalling (stock started once through the selector, then a
+stock stick).
 
 The first boots after the install copy the whole flash to the stick still in
 the port, as `FLASH00.BIN` (bench queue entry 7; Settings → Back up to USB
