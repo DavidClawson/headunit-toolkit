@@ -1497,5 +1497,9 @@ to exact stock (`after.bin`, full readback matched).
 - **The uninstall stick works too (2026-12-31).** Stock started once from our firmware,
   then the vendor's untouched `LTTF133.img`: 45-60 s, and after a power cycle stock came
   up directly. Seen on the screen; the chip wasn't read afterwards.
-- `mkinstall.py` now builds its image with `graft.py`. The stage two it builds is newer
-  than the one installed here and hasn't run on a unit.
+- `mkinstall.py` now builds its image with `graft.py`.
+- **Second install (2026-12-31), with `mkinstall.py`'s own output:** the December stage two,
+  built with the Xuantie gcc, on the unit the uninstall stick had put back to stock. Our
+  home screen came up, and again after a power cycle; touch and the UI are good. First run
+  of that build on hardware. Its queued features (bench entries 1-4 and 7) are untested.
+- Guide for other people: [`install-from-usb.md`](install-from-usb.md).

@@ -27,9 +27,8 @@ Copy one folder's `Update` directory to the root of a FAT32 stick.
 Runs entirely on this computer; nothing is downloaded or sent anywhere. Both
 sticks contain vendor code from your image: they're for your unit, not to share.
 
-Bench status (docs/devlog.md, 2026-12-30): an image built this way installed on one
-stock unit, with the 2026-11-28 stage two. The stage two this builds is newer and
-hasn't run on a unit yet: don't use it on one you depend on.
+Bench status (docs/install-from-usb.md): installed twice and uninstalled once, on one
+unit. Experimental: don't use it on a unit you depend on.
 """
 import argparse, lzma, os, shutil, struct, subprocess, sys
 
@@ -173,8 +172,8 @@ Copy one Update folder to the root of a FAT32 stick, plug it into the unit
 while it's running stock, wait for it to restart, then pull the stick. To uninstall, start
 stock first (hold the status bar 3 s), then plug in the uninstall stick.
 
-This kind of image has installed on one stock unit; this stage two build is newer
-and hasn't run on a unit yet (docs/devlog.md, 2026-12-30).""")
+Don't cut the power while it updates. Experimental, tested on one unit:
+read docs/install-from-usb.md first.""")
 
 
 main()
